@@ -1,0 +1,63 @@
+# CHEMWORKS — Contract Chemistry Lab
+
+A modular 3D chemistry-lab simulator & lab-management game built with **Vite**, **Three.js** and vanilla **JavaScript ES modules**. You run a contract analytical lab: order real borosilicate glassware with NS 29/32 and NS 14/23 ground-glass joints, assemble apparatus on the bench, run the chemistry, fill and GHS-label shipping bottles, and ship validated products before deadlines expire.
+
+## Run
+
+```bash
+npm install
+npm run dev        # dev server (http://localhost:5173)
+npm run build      # production bundle in dist/
+npm run preview    # serve dist/ (http://localhost:4173)
+```
+
+Progress is saved automatically to `localStorage` (`chemworks.save.v1`). **NEW LAB** in the header resets the save.
+
+## Gameplay loop
+
+1. **Contracts** – accept a job (deadline starts on acceptance). Each lists product, volume, purity/concentration/pH, hazards, reward and required steps.
+2. **Supplier Store** – buy glassware, hardware and reagents with the lab budget. Checkout queues a delivery (~15 lab minutes; 1 real second = 1 lab minute).
+3. **Inventory** – unpack arrived deliveries, place glassware on the bench, add reagents to the selected vessel, fill shipping bottles.
+4. **3D Bench** – assemble the apparatus with click-to-snap joints (cone ↔ socket of the same size):
+   - Click glassware to select it. Its free joints glow **amber**; compatible joints on other parts glow **cyan**. Click a cyan joint to snap.
+   - Drag a part to move it (connected assemblies, the mantle and the lab jack travel with it). Drag empty space to orbit the camera.
+   - Use the bench panel to switch the mantle on/off and set power, empty or remove vessels, fill/titrate with the burette, and unsnap joints.
+   - Heating a sealed apparatus builds overpressure and pops the stopper with a warning.
+5. **Label Printer** – fill in name, formula, declared value (purity / concentration / pH), batch ID and GHS pictograms. Declared values are checked against the bottle's real measured contents at shipping.
+6. **Contracts → VALIDATE & SHIP** – inspection runs nine checks (identity, volume, assay, label present, name, formula, declared value, hazard set, batch ID). Passing pays the reward and unlocks new glassware and orders.
+
+### Starter kit
+$500 budget, a 250 mL round-bottom flask seated on a heating mantle, a 250 mL Erlenmeyer flask and 2000 mL distilled water. Contract #1 requires ordering a distillation still head, Liebig condenser, 100 mL receiving flask, ethanol wash and shipping bottles.
+
+### Contracts
+| # | Client | Product | Unlocks |
+|---|--------|---------|---------|
+| c1 | Northwind Pharma | Ethanol ≥ 70 % v/v, 100 mL | 500 mL flask, Vigreux column |
+| c2 | Vltava Analytical | 0.10 M HCl, 250 mL | — |
+| c3 | Bohemia Biotech | 0.50 M CuSO₄, 150 mL | — |
+| c4 | Křemže Brewery | Neutral NaCl solution, pH 6.8–7.3, 100 mL | — |
+| c5 | Northwind Pharma | Ethanol ≥ 82 % v/v, 200 mL | — (needs 500 mL flask + Vigreux column + 250 mL receiver on a lab jack) |
+
+## Project structure
+
+```
+index.html               app shell: header, tabs, five views
+src/main.js              bootstrap, frame loop, tab switching, ctx actions, tutorial, toasts
+src/style.css            dark industrial theme (#0f1216, amber #f59e0b, cyan #06b6d4)
+src/state.js             central Game state: budget, inventory, bottles, deliveries, contracts, persistence
+src/data/catalog.js      glassware / hardware / reagents (English + Czech tooltip, NS specs, prices, GHS)
+src/data/contracts.js    contract definitions and requirements
+src/scene/labScene.js    renderer, studio lighting, RoomEnvironment reflections, epoxy workbench, OrbitControls
+src/scene/glassware.js   procedural borosilicate glassware (MeshPhysicalMaterial transmission, frosted NS collars)
+src/scene/apparatus.js   bench apparatus graph, snapping, dragging, supports, serialization
+src/sim/chemistry.js     thermal/phase/pH tick, distillation, neutralization, overpressure, shipment validation
+src/ui/bench.js          bench HUD, apparatus panel, heater/reagent/burette controls, lab notebook
+src/ui/store.js          supplier catalog, cart, checkout, delivery queue
+src/ui/inventory.js      deliveries, equipment, reagents, bottles
+src/ui/contracts.js      contract board, inspection modal, shipping
+src/ui/labeler.js        interactive GHS label generator
+```
+
+## Verification scripts
+
+`scripts/smoke.mjs` (UI-driven Contract #1 loop), `scripts/playthrough.mjs` (all five contracts end-to-end, including persistence after reload) and `scripts/pointertest.mjs` (real mouse click-select, click-to-snap, drag and deselect) drive the built app in headless Chrome via `puppeteer-core`. Start `npm run preview` first, then run e.g. `node scripts/playthrough.mjs`. The scripts expect Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe` and write screenshots to `scripts/shots/`.

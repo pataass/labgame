@@ -1,0 +1,19 @@
+{
+  "name": "chemworks",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CHEMWORKS — a modular 3D contract chemistry lab simulator",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0",
+    "vite": "^7.1.0"
+  }
+}

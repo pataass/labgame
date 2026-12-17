@@ -1,0 +1,301 @@
+import { emptyContents } from './sim/chemistry.js';
+import { ITEMS } from './data/catalog.js';
+
+export const SAVE_KEY = 'chemworks.save.v1';
+export const START_MINUTE = 8 * 60; // lab opens at 08:00 on day 1
+export const MINUTES_PER_SECOND = 1; // 1 real second = 1 lab minute
+
+export function uid(prefix = 'id') {
+  return `${prefix}-${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function createInitialState() {
+  return {
+    version: 1,
+    budget: 500,
+    clock: 0, // minutes since 08:00 day 1
+    inventory: [
+      { uid: uid('inv'), itemId: 'water', qty: 2000 },
+      { uid: uid('inv'), itemId: 'erlenmeyer250', qty: 1 },
+    ],
+    bottles: [],
+    cart: {},
+    deliveries: [],
+    placements: [
+      {
+        uid: 'node-mantle-1',
+        itemId: 'heatingMantle',
+        position: [-0.62, 0, 0.08],
+        quaternion: [0, 0, 0, 1],
+        contents: null,
+        mantle: { on: false, power: 0.75 },
+      },
+      {
+        uid: 'node-flask-1',
+        itemId: 'rbFlask250',
+        position: [-0.62, 0.14, 0.08],
+        quaternion: [0, 0, 0, 1],
+        contents: emptyContents(),
+        mantle: null,
+      },
+    ],
+    connections: [],
+    contracts: {
+      active: [],
+      completed: [],
+      failed: [],
+    },
+    stats: {
+      orders: 0,
+      unpacked: 0,
+      distillations: 0,
+      shipments: 0,
+      spills: 0,
+    },
+    tutorialDismissed: false,
+    createdAt: Date.now(),
+  };
+}
+
+export function loadState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return createInitialState();
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.version !== 1) return createInitialState();
+    // Merge in any newly added top-level fields without losing the save.
+    const base = createInitialState();
+    return {
+      ...base,
+      ...parsed,
+      contracts: { ...base.contracts, ...(parsed.contracts || {}) },
+      stats: { ...base.stats, ...(parsed.stats || {}) },
+    };
+  } catch (err) {
+    console.warn('[CHEMWORKS] Save could not be read, starting fresh.', err);
+    return createInitialState();
+  }
+}
+
+export class Game {
+  constructor(state) {
+    this.state = state;
+    this.listeners = new Set();
+    this._dirty = false;
+    this._lastSave = 0;
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit(type = 'change', payload = {}) {
+    for (const fn of this.listeners) {
+      try {
+        fn(type, payload);
+      } catch (err) {
+        console.error('[CHEMWORKS] UI listener error', err);
+      }
+    }
+  }
+
+  notify(message, kind = 'info', title = '') {
+    this.emit('toast', { message, kind, title });
+  }
+
+  save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+      this._lastSave = performance.now();
+    } catch (err) {
+      console.warn('[CHEMWORKS] Could not persist save', err);
+    }
+  }
+
+  commit(save = true) {
+    if (save) this.save();
+    this.emit('change');
+  }
+
+  /* ---------------- money / inventory ---------------- */
+  spend(amount) {
+    if (amount < 0 || this.state.budget < amount) return false;
+    this.state.budget -= amount;
+    return true;
+  }
+
+  addInventory(itemId, qty) {
+    if (!qty) return;
+    const entry = this.state.inventory.find((e) => e.itemId === itemId);
+    if (entry) entry.qty += qty;
+    else this.state.inventory.push({ uid: uid('inv'), itemId, qty });
+  }
+
+  inventoryQty(itemId) {
+    const entry = this.state.inventory.find((e) => e.itemId === itemId);
+    return entry ? entry.qty : 0;
+  }
+
+  removeInventory(itemId, qty) {
+    const idx = this.state.inventory.findIndex((e) => e.itemId === itemId);
+    if (idx < 0) return false;
+    const entry = this.state.inventory[idx];
+    if (entry.qty + 1e-9 < qty) return false;
+    entry.qty -= qty;
+    if (entry.qty <= 1e-9) this.state.inventory.splice(idx, 1);
+    return true;
+  }
+
+  /* ---------------- bottles ---------------- */
+  addBottle() {
+    const bottle = {
+      uid: uid('bottle'),
+      itemId: 'bottlePack',
+      contents: null,
+      label: null,
+      filledAt: null,
+    };
+    this.state.bottles.push(bottle);
+    return bottle;
+  }
+
+  getBottle(uidValue) {
+    return this.state.bottles.find((b) => b.uid === uidValue) || null;
+  }
+
+  removeBottle(uidValue) {
+    const idx = this.state.bottles.findIndex((b) => b.uid === uidValue);
+    if (idx >= 0) this.state.bottles.splice(idx, 1);
+  }
+
+  /* ---------------- deliveries ---------------- */
+  queueDelivery(items, minutes = 15) {
+    const delivery = {
+      id: uid('del'),
+      items: items.map((i) => ({ itemId: i.itemId, qty: i.qty })),
+      orderedAt: this.state.clock,
+      eta: this.state.clock + minutes,
+      arrived: false,
+    };
+    this.state.deliveries.push(delivery);
+    this.state.stats.orders += 1;
+    return delivery;
+  }
+
+  unpackDelivery(id) {
+    const idx = this.state.deliveries.findIndex((d) => d.id === id);
+    if (idx < 0) return false;
+    const delivery = this.state.deliveries[idx];
+    if (this.state.clock < delivery.eta) return false;
+    for (const line of delivery.items) {
+      if (line.itemId === 'bottlePack') {
+        const bottlesPerPack = ITEMS.bottlePack?.pack || 1;
+        for (let i = 0; i < line.qty * bottlesPerPack; i++) this.addBottle();
+      } else {
+        // Reagents are stocked in measured units (mL / g); one store pack delivers `pack` units.
+        const def = ITEMS[line.itemId];
+        const qty = def && def.kind === 'reagent' ? line.qty * (def.pack || 1) : line.qty;
+        this.addInventory(line.itemId, qty);
+      }
+    }
+    this.state.deliveries.splice(idx, 1);
+    this.state.stats.unpacked += 1;
+    this.notify('Delivery unpacked into inventory.', 'green', 'LOGISTICS');
+    this.commit();
+    return true;
+  }
+
+  /* ---------------- clock / contracts ---------------- */
+  tickClock(dtSeconds) {
+    this.state.clock += dtSeconds * MINUTES_PER_SECOND;
+    for (const d of this.state.deliveries) {
+      if (!d.arrived && this.state.clock >= d.eta) {
+        d.arrived = true;
+        this.notify('A delivery has arrived at the loading dock.', 'cyan', 'LOGISTICS');
+        this.emit('change');
+      }
+    }
+    const active = this.state.contracts.active;
+    for (let i = active.length - 1; i >= 0; i--) {
+      const a = active[i];
+      if (this.state.clock > a.deadline) {
+        active.splice(i, 1);
+        this.state.contracts.failed.push({ id: a.id, at: this.state.clock });
+        this.notify('A contract passed its deadline. The client is not pleased.', 'red', 'CONTRACT EXPIRED');
+        this.commit();
+      }
+    }
+  }
+
+  acceptContract(contract) {
+    if (this.state.contracts.active.some((a) => a.id === contract.id)) return false;
+    if (this.hasCompleted(contract.id)) return false;
+    this.state.contracts.active.push({
+      id: contract.id,
+      acceptedAt: this.state.clock,
+      deadline: this.state.clock + contract.deadlineHours * 60,
+    });
+    this.notify(`${contract.company} contract accepted. Deadline is live.`, 'amber', 'CONTRACT ACTIVE');
+    this.commit();
+    return true;
+  }
+
+  activeContract(id) {
+    return this.state.contracts.active.find((a) => a.id === id) || null;
+  }
+
+  hasCompleted(id) {
+    return this.state.contracts.completed.some((c) => c.id === id);
+  }
+
+  completeContract(id, reward) {
+    const idx = this.state.contracts.active.findIndex((a) => a.id === id);
+    if (idx >= 0) this.state.contracts.active.splice(idx, 1);
+    this.state.contracts.completed.push({ id, at: this.state.clock });
+    this.state.budget += reward;
+    this.state.stats.shipments += 1;
+    this.commit();
+  }
+
+  isUnlocked(item) {
+    if (!item || !item.unlock) return true;
+    return this.hasCompleted(item.unlock);
+  }
+
+  reset() {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      /* ignore */
+    }
+    this.state = createInitialState();
+    this.commit();
+  }
+
+  /* ---------------- display helpers ---------------- */
+  clockLabel() {
+    const total = START_MINUTE + this.state.clock;
+    const day = Math.floor(total / 1440) + 1;
+    const mins = Math.floor(total % 1440);
+    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+    const mm = String(Math.floor(mins % 60)).padStart(2, '0');
+    return `DAY ${day} · ${hh}:${mm}`;
+  }
+
+  deadlineLabel(deadline) {
+    const remaining = deadline - this.state.clock;
+    if (remaining <= 0) return 'EXPIRED';
+    const h = Math.floor(remaining / 60);
+    const m = Math.floor(remaining % 60);
+    if (h >= 24) {
+      const d = Math.floor(h / 24);
+      return `${d}d ${h % 24}h left`;
+    }
+    return `${h}h ${String(m).padStart(2, '0')}m left`;
+  }
+}
+
+export function formatMoney(n) {
+  return `$${Math.round(n).toLocaleString('en-US')}`;
+}

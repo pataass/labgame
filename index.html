@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CHEMWORKS — Contract Chemistry Lab</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f1216'/%3E%3Cpath d='M13 5h6v9l6 10a3 3 0 0 1-2.6 4.5H9.6A3 3 0 0 1 7 24l6-10V5z' fill='none' stroke='%23f59e0b' stroke-width='2'/%3E%3Cpath d='M10.5 20h11l2.4 4H8.1z' fill='%2306b6d4'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand">
+          <span class="brand-mark">⌬</span>
+          <div class="brand-text">
+            <span class="brand-name">CHEM<em>WORKS</em></span>
+            <span class="brand-sub">CONTRACT CHEMISTRY LAB · EST. 2026</span>
+          </div>
+        </div>
+        <div class="topstats">
+          <div class="stat">
+            <span class="stat-label">BUDGET</span>
+            <span class="stat-value amber" id="stat-budget">$500</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">LAB CLOCK</span>
+            <span class="stat-value" id="stat-clock">DAY 1 · 08:00</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">DELIVERIES</span>
+            <span class="stat-value cyan" id="stat-deliveries">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">CONTRACTS</span>
+            <span class="stat-value" id="stat-contracts">0 DONE</span>
+          </div>
+          <button class="btn ghost small" id="btn-reset" title="Wipe the save and start a fresh lab">NEW LAB</button>
+        </div>
+      </header>
+
+      <nav id="tabs" role="tablist">
+        <button class="tab active" data-view="bench"><span class="tab-ico">◈</span> 3D Bench</button>
+        <button class="tab" data-view="store"><span class="tab-ico">▤</span> Supplier Store <span class="badge" id="badge-cart" hidden>0</span></button>
+        <button class="tab" data-view="inventory"><span class="tab-ico">▦</span> Inventory <span class="badge cyan" id="badge-deliveries" hidden>0</span></button>
+        <button class="tab" data-view="contracts"><span class="tab-ico">✎</span> Contracts <span class="badge amber" id="badge-contracts" hidden>0</span></button>
+        <button class="tab" data-view="labeler"><span class="tab-ico">⚠</span> Label Printer</button>
+        <div class="tab-spacer"></div>
+        <div class="tab-hint" id="tab-hint">Click glassware to select · drag to move · orbit with empty-space drag</div>
+      </nav>
+
+      <main id="views">
+        <section id="view-bench" class="view active">
+          <div id="canvas-wrap"></div>
+          <div id="bench-hud">
+            <div class="hud-chip"><span class="dot amber"></span> <span id="hud-status">BENCH IDLE</span></div>
+          </div>
+          <aside id="bench-panel"></aside>
+        </section>
+
+        <section id="view-store" class="view"></section>
+        <section id="view-inventory" class="view"></section>
+        <section id="view-contracts" class="view"></section>
+        <section id="view-labeler" class="view"></section>
+      </main>
+    </div>
+    <div id="toasts"></div>
+    <div id="modal-root"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
