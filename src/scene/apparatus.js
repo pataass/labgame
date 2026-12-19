@@ -509,6 +509,7 @@ export class Apparatus {
 
   _handlePointerDown(e) {
     if (e.button !== 0) return;
+    if (this.lab.fp?.blocksApparatus?.()) return;
     const ndc = this.lab.ndcFromEvent(e);
     const port = this._activePortHit(ndc);
     if (port) {
@@ -541,6 +542,7 @@ export class Apparatus {
   }
 
   _handlePointerMove(e) {
+    if (this.lab.fp?.blocksApparatus?.()) return;
     const drag = this._drag;
     if (!drag) return;
     const dx = e.clientX - drag.startX;
@@ -577,6 +579,11 @@ export class Apparatus {
   }
 
   _handlePointerUp(e) {
+    if (this.lab.fp?.isLocked) {
+      this._drag = null;
+      this._emptyDown = null;
+      return;
+    }
     if (this._drag) {
       const drag = this._drag;
       this._drag = null;

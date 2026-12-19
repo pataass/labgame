@@ -1,0 +1,37 @@
+﻿1) click enter ΓåÆ locked: true | lockEl: true
+2) aim flask ΓåÆ prompt: "EPick up 250 mL RB Flask" | show: true
+3) E pickup flask ΓåÆ hold: {"kind":"apparatusItem","itemId":"rbFlask250"} | nodes: 1 | hand: 250 mL RB Flask in hand ┬╖ LMB place / snap ┬╖ G drop
+4) aim bench ΓåÆ ghost: true | place: {"type":"surface","surface":"bench"} | prompt: "LMBPlace 250 mL RB Flask on Synthesis Workbench"
+5) LMB place flask ΓåÆ hold: null | nodes: [{"uid":"node-mantle-1","item":"heatingMantle","pos":[-0.62,0,0.08]},{"uid":"node-9fnn-1","item":"rbFlask250","pos":[0.42,0,0.12]}]
+6) aim flask holding still head ΓåÆ place: {"type":"snap","port":"socket"} | prompt: "LMBSnap Distillation still head onto 250 mL RB Flask ┬╖ NS 29/32 socket" | ghost: true
+7) snap ΓåÆ conns: 1 | nodes: heatingMantle@-0.62,0,0.08 rbFlask250@0.42,0,0.12 stillHead@0.42,0.56,0.12
+8) aim water bottle at erlenmeyer ΓåÆ pour target: erlenmeyer250 | prompt: "HOLD LMB / FPour Distilled water into 250 mL Erlenmeyer" | hand: Distilled water ┬╖ 1000 mL held ┬╖ LMB pour / place ┬╖ G put away
+9) pour result: {"erlenVol":25.6,"waterStock":1974.4} | mid-hold amount: {"kind":"reagent","itemId":"water","amount":989.2} | prompt: "HOLD LMB / FPour Distilled water into 250 mL Erlenmeyer"
+10) G put away ΓåÆ hold: null
+11) aim balance with erlenmeyer ΓåÆ place: {"type":"surface","surface":"balancePan"} | prompt: "LMBPlace 250 mL Erlenmeyer on Analytical Balance" | ghost: true
+12) placed on pan ΓåÆ balVessel: erlenmeyer250 | balRaw: 25.52 | nodes: heatingMantle@-0.62,0,0.08 rbFlask250@0.42,0,0.12 stillHead@0.42,0.56,0.12 erlenmeyer250@2.78,0.15,-0.1
+13) aim pH meter ΓåÆ prompt: "ECalibrate pH Meter"
+    E calibrate ΓåÆ calT: 1.64
+14) aim UV-Vis ΓåÆ prompt: "EOpen UV-Vis Sample Lid"
+    E lid ΓåÆ uvLid: true
+15) aim terminal ΓåÆ prompt: "EOpen Supplier Terminal"
+16) E terminal ΓåÆ view: view-store | locked: false
+17) aim delivery crate ΓåÆ prompt: "EOpen Delivery Crate" | deliveries: 1
+18) E unpack crate ΓåÆ deliveries: 0 | inv: water├ù1974.4, erlenmeyer250├ù1, beaker250├ù1
+18b) aim stockroom shelf holding beaker ΓåÆ place: {"type":"surface","surface":"stockShelf"} | prompt: "LMBPlace 250 mL Beaker on Stockroom Shelf" | ghost: true
+18c) LMB shelf ΓåÆ hold: null | inv: water├ù1974.4, erlenmeyer250├ù1, beaker250├ù1
+19) aim tray bottle ΓåÆ prompt: "EPick up Bottle ┬╖ Ethanol ┬╖ B-2601 ┬╖ 120.0 mL"
+20) E pickup bottle ΓåÆ hold: {"kind":"shippingBottle"} | hand: Ethanol bottle in hand ┬╖ LMB place in Shipping Box ┬╖ G put back
+21) aim shipping box holding bottle ΓåÆ place: {"type":"box"} | prompt: "LMBPlace Ethanol bottle in Shipping Box" | ghost: true
+22) LMB place bottle ΓåÆ hold: null | box: {"held":false,"sealed":false,"sealing":0,"bottleUid":"bottle-9ozdzfb4","onPad":false,"shipping":false,"flap":1}
+23) aim box with bottle ΓåÆ prompt: "ESeal Shipping Box"
+24) E seal ΓåÆ box: {"held":false,"sealed":true,"sealing":0,"bottleUid":"bottle-9ozdzfb4","onPad":false,"shipping":false,"flap":0}
+25) aim sealed box ΓåÆ prompt: "ELift Sealed Parcel"
+26) E lift box ΓåÆ hold: {"kind":"box"} | box: {"held":true,"sealed":true,"sealing":0,"bottleUid":"bottle-9ozdzfb4","onPad":false,"shipping":false,"flap":0}
+27) aim outgoing pad holding box ΓåÆ place: {"type":"box","surface":"outgoingPad"} | prompt: "LMBPlace Sealed Parcel on Outgoing Drop-off Pad"
+28) LMB place box on pad ΓåÆ hold: null | box: {"held":false,"sealed":true,"sealing":0,"bottleUid":"bottle-9ozdzfb4","onPad":true,"shipping":false,"flap":0}
+29) aim sealed box on pad ΓåÆ prompt: "EShip Parcel & Get Paid"
+30) E ship ΓåÆ budget: 740 | bottles: [] | box: {"held":false,"sealed":false,"sealing":0,"bottleUid":null,"onPad":false,"shipping":false,"flap":1}
+FINAL STATE: {"locked":false,"lockEl":false,"hold":null,"prompt":"","promptShow":false,"hand":"","ghost":false,"place":null,"pour":null,"nodes":[{"uid":"node-mantle-1","item":"heatingMantle","pos":[-0.62,0,0.08]},{"uid":"node-9fnn-1","item":"rbFlask250","pos":[0.42,0,0.12]},{"uid":"node-9gyl-2","item":"stillHead","pos":[0.42,0.56,0.12]},{"uid":"node-9k3j-5","item":"erlenmeyer250","pos":[2.78,0.15,-0.1]}],"conns":1,"inv":["water├ù1974.4","erlenmeyer250├ù1","beaker250├ù1"],"bottles":[],"deliveries":0,"budget":740,"view":"view-bench","balVessel":"erlenmeyer250","balRaw":25.52,"box":{"held":false,"sealed":false,"sealing":0,"bottleUid":null,"onPad":false,"shipping":false,"flap":1},"uvLid":true,"calT":0}
+REAL POINTER LOCK: true
+CONSOLE LOGS: none

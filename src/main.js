@@ -19,6 +19,8 @@ import { createStoreUI } from './ui/store.js';
 import { createInventoryUI } from './ui/inventory.js';
 import { createContractsUI } from './ui/contracts.js';
 import { createLabelerUI } from './ui/labeler.js';
+import { createStations } from './scene/stations.js';
+import { FirstPersonController } from './scene/firstPerson.js';
 
 /* ---------------- DOM refs ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -49,8 +51,8 @@ const sim = new ChemistrySim(apparatus, game);
 
 /* ---------------- tab hints ---------------- */
 const TAB_HINTS = {
-  bench: 'Click glassware to select · drag to move · orbit with empty-space drag',
-  store: 'Checkout queues a delivery · unpack it in Inventory after ~15 lab minutes',
+  bench: 'Walk with WASD · [E] use stations · [LMB] place / pour · [TAB] free cursor',
+  store: 'Checkout queues a delivery · unpack its crate at the Delivery Zone after ~15 lab min',
   inventory: 'Select a vessel on the bench to add reagents · unpack arrivals here',
   contracts: 'Accept a contract to start its deadline · ship only labelled, validated bottles',
   labeler: "Declared values are checked against the bottle's measured contents when shipping",
@@ -239,6 +241,14 @@ const ctx = {
 
 /* ---------------- UI modules ---------------- */
 benchPanel = new BenchPanel(ctx);
+/* ---------------- physical stations + first-person walk mode ---------------- */
+const stations = createStations(lab, game, apparatus, ctx);
+const fp = new FirstPersonController(lab, game, ctx, stations);
+lab.stations = stations;
+lab.interactables = [];
+ctx.stations = stations;
+ctx.fp = fp;
+
 ui.store = createStoreUI(game, ctx);
 ui.inventory = createInventoryUI(game, ctx);
 ui.contracts = createContractsUI(game, ctx);
@@ -344,7 +354,9 @@ function closeResetModal() {
 function doReset() {
   closeResetModal();
   game.reset();
+  fp.reset();
   apparatus.loadFromState(game.state.placements, game.state.connections);
+  stations.reset();
   sim._lastWarn = 0;
   benchPanel?.refresh(true);
   updateHeader();
@@ -380,6 +392,8 @@ lab.start((dt, t) => {
   game.tickClock(dt);
   sim.tick(dt);
   apparatus.tick(dt, t);
+  fp.update(dt, t);
+  stations.update(dt, t);
   benchPanel?.update(dt);
 
   uiTimer += dt;
@@ -413,6 +427,8 @@ window.CHEMWORKS = {
   sim,
   ctx,
   ui,
+  fp,
+  stations,
   ITEMS,
   CONTRACTS,
   switchTab,
