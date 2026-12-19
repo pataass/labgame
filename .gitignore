@@ -1,0 +1,40 @@
+# Log files
+*.log
+
+# Vite dist directory
+dist/
+
+# Local storage / save files
+*.sav*
+chemworks.save.v1
+
+# Node modules (already in .npmrc or gitignore best practice)
+node_modules/
+
+# Environment variables
+.env*
+.secret*
+
+# Chrome/FP screenshots and temporary files
+scripts/shots/*.png
+scripts/preview*.log
+scripts/_*.mjs
+
+# Opencode config
+.free-model-router.json
+.opencode/
+
+# Build artifacts
+*.tgz
+*.tgz.map
+
+# Three.js examples / examples
+examples/jsm/
+
+# IDE specific
+.vscode/
+.idea/
+
+# OS specific
+.DS_Store
+Thumbs.db
