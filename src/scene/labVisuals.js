@@ -31,8 +31,8 @@ export const MAT = {
   paper: new THREE.MeshStandardMaterial({ color: 0xf1ede2, roughness: 0.75, metalness: 0.0 }),
   shelfMetal: new THREE.MeshStandardMaterial({ color: 0x27313c, roughness: 0.48, metalness: 0.75 }),
   shelfBoard: new THREE.MeshStandardMaterial({ color: 0x1c242d, roughness: 0.62, metalness: 0.35 }),
-  deviceBody: new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: 0.42, metalness: 0.55 }),
-  deviceTrim: new THREE.MeshStandardMaterial({ color: 0x3a4654, roughness: 0.3, metalness: 0.85 }),
+  deviceBody: new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: 0.55, metalness: 0.2 }),
+  deviceTrim: new THREE.MeshStandardMaterial({ color: 0x3a4654, roughness: 0.25, metalness: 0.9 }),
   deviceAccent: new THREE.MeshStandardMaterial({ color: 0x0f1720, roughness: 0.5, metalness: 0.3 }),
   darkScreen: new THREE.MeshStandardMaterial({ color: 0x05090d, roughness: 0.25, metalness: 0.1 }),
   glassShield: new THREE.MeshPhysicalMaterial({

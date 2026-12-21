@@ -66,9 +66,9 @@ const click = async (selector) => {
 };
 
 try {
-  await page.goto(URL, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
   await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle0' });
+  await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
   await sleep(1800);
   await shot('01-bench-initial');

@@ -51,11 +51,11 @@ const sim = new ChemistrySim(apparatus, game);
 
 /* ---------------- tab hints ---------------- */
 const TAB_HINTS = {
-  bench: 'Walk with WASD · [E] use stations · [LMB] place / pour · [TAB] free cursor',
-  store: 'Checkout queues a delivery · unpack its crate at the Delivery Zone after ~15 lab min',
-  inventory: 'Select a vessel on the bench to add reagents · unpack arrivals here',
-  contracts: 'Accept a contract to start its deadline · ship only labelled, validated bottles',
-  labeler: "Declared values are checked against the bottle's measured contents when shipping",
+  bench: 'Move with WASD, use stations with [E], place or pour with [LMB], and free the cursor with [TAB].',
+  store: 'Checkout queues a delivery; unpack its crate at the delivery zone after ~15 lab minutes.',
+  inventory: 'Select a vessel on the bench to add reagents; unpack arrived deliveries here.',
+  contracts: 'Accept a contract to start its deadline. Ship only labelled, validated bottles.',
+  labeler: 'Shipping checks declared values against the bottle’s measured contents.',
 };
 
 const ui = {};
@@ -337,9 +337,9 @@ elTabs.addEventListener('click', (e) => {
 /* ---------------- reset modal ---------------- */
 function openResetModal() {
   modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><span class="modal-title">START A NEW LAB?</span><span class="mono tiny red">DESTRUCTIVE</span></div>
+    <div class="modal-head"><span class="modal-title">RESET LAB</span><span class="mono tiny red">DESTRUCTIVE</span></div>
     <div class="modal-body">
-      <div class="big">Wipe save &amp; reset</div>
+      <div class="big">Wipe the save and reset the lab</div>
       <div style="margin-top:4px">This erases your budget, inventory, bottles, deliveries, contracts and assembled apparatus, then restores the starter kit and $500 budget.</div>
     </div>
     <div class="modal-foot">

@@ -151,7 +151,7 @@ export function createStoreUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">SUPPLIER <em>CATALOG</em></h1>
-          <div class="page-sub">BOROSILICATE 3.3 · REAL NS GROUND JOINTS · NEXT-DAY LAB DELIVERY</div>
+          <div class="page-sub">BOROSILICATE 3.3 · REAL NS GROUND JOINTS</div>
         </div>
         <div class="row">
           <span class="mono tiny dim">BUDGET</span>

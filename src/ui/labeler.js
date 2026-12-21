@@ -239,7 +239,7 @@ export function createLabelerUI(game, ctx) {
     const bottle = ensureBottle();
     if (!bottle) {
       root.innerHTML = `<div class="scroll-view">
-        <div class="page-head"><div><h1 class="page-title">GHS LABEL <em>PRINTER</em></h1><div class="page-sub">COMPOSE · VERIFY · APPLY</div></div></div>
+        <div class="page-head"><div><h1 class="page-title">GHS LABEL <em>PRINTER</em></h1><div class="page-sub">Compose the label, verify it, then apply it.</div></div></div>
         <div class="panel-block" style="max-width:620px"><div class="panel-body" style="padding:28px;text-align:center">
           <div class="mono amber" style="font-size:13px;letter-spacing:.1em;margin-bottom:8px">NO FILLED BOTTLES</div>
           <div class="small muted" style="line-height:1.7">Fill a shipping bottle from a vessel on the bench, then come back here to print its GHS label.<br/>1. Select a vessel with product on the 3D Bench.<br/>2. Fill an amber bottle in Inventory.<br/>3. Compose and apply the label.</div>
@@ -261,9 +261,9 @@ export function createLabelerUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">GHS LABEL <em>PRINTER</em></h1>
-          <div class="page-sub">COMPOSE · VERIFY AGAINST BOTTLE CONTENTS · APPLY TO BOTTLE</div>
+          <div class="page-sub">Compose the label, verify it against the contents, then apply it.</div>
         </div>
-        <div class="mono tiny dim">SHIPPING DESK VALIDATES NAME · FORMULA · VALUE · HAZARDS · BATCH ID</div>
+        <div class="mono tiny dim">Shipping validates name, formula, value, hazards and batch ID.</div>
       </div>
 
       <div class="label-layout">

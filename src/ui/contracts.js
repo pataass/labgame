@@ -188,7 +188,7 @@ export function createContractsUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">WORK <em>ORDERS</em></h1>
-          <div class="page-sub">${activeIds.length} ACTIVE · ${completedIds.length} COMPLETED · ${available ? 'NEW WORK AVAILABLE' : 'NO NEW WORK'}</div>
+          <div class="page-sub">${activeIds.length} ACTIVE · ${completedIds.length} COMPLETED</div>
         </div>
         <div class="row">
           <span class="mono tiny dim">BUDGET</span>

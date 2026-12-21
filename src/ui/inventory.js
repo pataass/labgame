@@ -147,7 +147,7 @@ export function createInventoryUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">LAB <em>INVENTORY</em></h1>
-          <div class="page-sub">STOCK · DELIVERIES · SHIPPING BOTTLES</div>
+          <div class="page-sub">Stock, deliveries and shipping bottles.</div>
         </div>
         <div class="row">
           <span class="mono tiny dim">BUDGET</span>
@@ -177,7 +177,7 @@ export function createInventoryUI(game, ctx) {
       </div>
 
       <div class="inv-section">
-        <div class="section-title">SHIPPING BOTTLES <span class="dim" style="letter-spacing:0;text-transform:none">· fill from a vessel, label, then ship</span></div>
+        <div class="section-title">SHIPPING BOTTLES <span class="dim" style="letter-spacing:0;text-transform:none">· fill from a vessel, then label and ship</span></div>
         <div class="panel-block"><div class="panel-body" style="padding:4px 12px">${bottleHTML}</div></div>
       </div>
     </div>`;
