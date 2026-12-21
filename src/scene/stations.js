@@ -10,6 +10,7 @@ import { CONTRACTS } from '../data/contracts.js';
 import { validateShipment, analyzeContents } from '../sim/chemistry.js';
 import { formatMoney } from '../state.js';
 import { createGlassware } from './glassware.js';
+import { getBadge } from './brandLogos.js';
 import {
   MAT,
   boxMesh,
@@ -264,6 +265,20 @@ export function createStations(lab, game, apparatus, ctx) {
     const bezel = boxMesh(0.23, 0.12, 0.012, MAT.deviceAccent, 0, 0.066, 0.158);
     g.add(bezel);
 
+    // Machine badge on the balance front
+    const balBadgeTex = getBadge('station');
+    if (balBadgeTex) {
+      const balBadgeMat = new THREE.MeshStandardMaterial({
+        map: balBadgeTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const balBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.09), balBadgeMat);
+      balBadge.position.set(0, 0.105, 0.17);
+      g.add(balBadge);
+    }
+
     const desc = {
       id: 'balance',
       kind: 'balance',
@@ -319,6 +334,20 @@ export function createStations(lab, game, apparatus, ctx) {
     ring.position.set(0.06, 0.006, 0.36);
     g.add(ring);
 
+    // Machine badge on the pH meter front
+    const phBadgeTex = getBadge('station');
+    if (phBadgeTex) {
+      const phBadgeMat = new THREE.MeshStandardMaterial({
+        map: phBadgeTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const phBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.075), phBadgeMat);
+      phBadge.position.set(0, 0.14, 0.076);
+      g.add(phBadge);
+    }
+
     const desc = {
       id: 'phMeter',
       kind: 'phMeter',
@@ -369,6 +398,20 @@ export function createStations(lab, game, apparatus, ctx) {
     ring.rotation.x = Math.PI / 2;
     ring.position.set(0, 0.006, 0.28);
     g.add(ring);
+
+    // Machine badge on the UV-Vis front
+    const uvBadgeTex = getBadge('station');
+    if (uvBadgeTex) {
+      const uvBadgeMat = new THREE.MeshStandardMaterial({
+        map: uvBadgeTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const uvBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.095), uvBadgeMat);
+      uvBadge.position.set(0, 0.13, 0.138);
+      g.add(uvBadge);
+    }
 
     const desc = {
       id: 'uvVis',
@@ -597,6 +640,20 @@ export function createStations(lab, game, apparatus, ctx) {
     root.add(tower);
     root.add(boxMesh(0.006, 0.09, 0.012, MAT.cyanEmissive, -1.917, FLOOR_Y + 0.27, -0.9));
     root.add(boxMesh(0.006, 0.03, 0.04, MAT.amberEmissive, -1.917, FLOOR_Y + 0.19, -0.86));
+
+    // Machine badge on the terminal front
+    const termBadgeTex = getBadge('station');
+    if (termBadgeTex) {
+      const termBadgeMat = new THREE.MeshStandardMaterial({
+        map: termBadgeTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const termBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.19), termBadgeMat);
+      termBadge.position.set(0, 0.395, -0.008);
+      g.add(termBadge);
+    }
 
     const desc = {
       id: 'terminal',

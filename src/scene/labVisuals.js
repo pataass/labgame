@@ -80,6 +80,20 @@ export const MAT = {
   amberEmissive: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
   stream: new THREE.MeshBasicMaterial({ color: 0x9fe7ff, transparent: true, opacity: 0.72, depthWrite: false }),
   drop: new THREE.MeshBasicMaterial({ color: 0xbff1ff, transparent: true, opacity: 0.85, depthWrite: false }),
+  // Machine badge — metallic screen-printed nameplate material for lab equipment
+  machineBadge: new THREE.MeshStandardMaterial({
+    color: 0x2A2A2A,
+    roughness: 0.3,
+    metalness: 0.85,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }),
+  machineTrim: new THREE.MeshStandardMaterial({
+    color: 0x8E8E8E,
+    roughness: 0.25,
+    metalness: 0.9,
+  }),
 };
 
 const liquidMats = new Map();
