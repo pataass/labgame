@@ -1,13 +1,8 @@
-import puppeteer from 'puppeteer-core';
+import { launchBrowser, newPage, SHOTS } from './lib/browser.mjs';
 import path from 'node:path';
 const URL = 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const browser = await puppeteer.launch({
-  executablePath: CHROME, headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox', '--use-gl=angle'],
-  defaultViewport: { width: 1440, height: 900 },
-});
-const page = await browser.newPage();
+const browser = await launchBrowser({ args: ['--use-gl=angle'] });
+const page = await newPage(browser);
 const logs = [];
 page.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message + '\n' + (e.stack || '')));
@@ -38,5 +33,5 @@ const info = await page.evaluate(() => {
 });
 console.log(JSON.stringify(info, null, 1));
 console.log(logs.join('\n'));
-await page.screenshot({ path: path.resolve('scripts/shots/probe.png') });
+await page.screenshot({ path: path.join(SHOTS, 'probe.png') });
 await browser.close();

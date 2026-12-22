@@ -8,7 +8,7 @@ dist/
 *.sav*
 chemworks.save.v1
 
-# Node modules (already in .npmrc or gitignore best practice)
+# Node modules (run `npm ci` to install)
 node_modules/
 
 # Environment variables
@@ -17,6 +17,7 @@ node_modules/
 
 # Chrome/FP screenshots and temporary files
 scripts/shots/*.png
+scripts/shots/no-gpu/
 scripts/preview*.log
 scripts/_*.mjs
 

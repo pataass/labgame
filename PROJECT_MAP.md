@@ -7,7 +7,7 @@ Contract chemistry lab simulator (Vite + Three.js + vanilla JS). Player runs a c
 ```
 C:\games\labgame\
 ├── index.html              # App shell: header, tab nav, 5 views, modal/toast roots
-├── package.json            # vite + three + puppeteer-core; scripts: dev/build/preview
+├── package.json            # vite + three + puppeteer-core; scripts: dev/build/preview/test/test:no-gpu
 ├── .gitignore
 ├── .opencode/free-model-router.json
 ├── README.md               # Gameplay overview + contract table
@@ -38,6 +38,8 @@ C:\games\labgame\
 │   ├── smoke.mjs           # UI-driven Contract #1 loop test (headless Chrome, puppeteer-core)
 │   ├── playthrough.mjs     # All five contracts end-to-end incl. persistence after reload
 │   ├── pointertest.mjs     # Real mouse click-select / click-to-snap / drag / deselect test
+│   ├── run-tests.mjs       # Serves dist/ and runs the three tests above (npm test)
+│   ├── lib/browser.mjs     # Finds Chrome, launches it, optional no-GPU mode
 │   ├── _balcheck.mjs / _fptest.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
 └── dist/                   # Vite build output (gitignored)
@@ -94,7 +96,7 @@ ui/*.js ─────────► src/main.js (BenchPanel, createStoreUI, c
 - **Textures:** Procedural `CanvasTexture`s generated at runtime (bench top, pack texture, floor decals, wall sign, exit sign, GHS label paints in `stations.js`/`labVisuals.js`). Brand logos are base64 data URIs in `brandLogos.js`.
 - **Audio:** None.
 - **Data definitions:** `src/data/catalog.js` (items, joints, GHS, products, reagent composition), `src/data/contracts.js` (5 contracts).
-- **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`.
+- **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + Chrome, found by `scripts/lib/browser.mjs` (override with `CHROME_PATH`).
 - **Persistence:** `localStorage` key `chemworks.save.v1` (no server, no database).
 
 ## 5. Quick-start notes
@@ -118,4 +120,4 @@ npm run preview      # serve dist/ http://localhost:4173
 
 **Save file:** `localStorage` key `chemworks.save.v1`. "NEW LAB" button in header wipes it.
 
-**Tests:** `npm run preview` then `node scripts/smoke.mjs` (Contract #1), `node scripts/playthrough.mjs` (all 5 contracts), `node scripts/pointertest.mjs` (mouse interaction). Scripts write screenshots to `scripts/shots/`.
+**Tests:** `npm run build` then `npm test` or `npm run test:no-gpu`; both run `smoke` (Contract #1), `pointertest` (mouse interaction) and `playthrough` (all 5 contracts). Scripts write screenshots to `scripts/shots/`.

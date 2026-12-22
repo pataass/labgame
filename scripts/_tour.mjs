@@ -1,13 +1,8 @@
-import puppeteer from 'puppeteer-core';
+import { launchBrowser, newPage, SHOTS } from './lib/browser.mjs';
 import path from 'node:path';
 const URL = 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const browser = await puppeteer.launch({
-  executablePath: CHROME, headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
-  defaultViewport: { width: 1440, height: 900 },
-});
-const page = await browser.newPage();
+const browser = await launchBrowser();
+const page = await newPage(browser);
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
@@ -31,7 +26,7 @@ for (const [name, pos, look] of views) {
     c.lab.camera.lookAt(...look);
   }, { pos, look });
   await new Promise((r) => setTimeout(r, 400));
-  await page.screenshot({ path: path.resolve(`scripts/shots/tour-${name}.png`) });
+  await page.screenshot({ path: path.join(SHOTS, `tour-${name}.png`) });
 }
 console.log(logs.join('\n') || 'no errors');
 await browser.close();
