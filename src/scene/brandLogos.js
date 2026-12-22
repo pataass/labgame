@@ -54,6 +54,7 @@ function loadTexture(url, name) {
   const tex = new THREE.TextureLoader().load(url);
   tex.name = name;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;

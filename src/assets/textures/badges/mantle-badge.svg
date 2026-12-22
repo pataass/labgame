@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 100 60" xmlns="http://www.w3.org/2000/svg">
+<svg width="400" height="240" viewBox="0 0 100 60" xmlns="http://www.w3.org/2000/svg">
   <!-- Metallic screen-printed badge for heating mantle -->
   <rect width="100" height="60" rx="5" fill="#2A2A2A"/>
   <rect x="2" y="2" width="96" height="56" rx="4" fill="none" stroke="#666" stroke-width="1"/>
   <line x1="10" y1="14" x2="90" y2="14" stroke="#444" stroke-width="1"/>
-  <text x="50" y="34" font-family="Courier, monospace" font-size="16" fill="#DDD" text-anchor="middle">HEATING MANTLE</text>
-  <text x="50" y="50" font-family="Courier, monospace" font-size="10" fill="#888" text-anchor="middle">300&#176;C MAX &#183; 230V</text>
+  <text x="50" y="34" font-family="Courier, monospace" font-size="16" fill="#DDD" text-anchor="middle" textLength="86" lengthAdjust="spacingAndGlyphs">HEATING MANTLE</text>
+  <text x="50" y="50" font-family="Courier, monospace" font-size="10" fill="#888" text-anchor="middle" textLength="86" lengthAdjust="spacingAndGlyphs">300&#176;C MAX &#183; 230V</text>
 </svg>

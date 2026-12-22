@@ -223,107 +223,106 @@ function makeBubbles(group, region, count = 12) {
 /*  Brand logo application                                            */
 /* ------------------------------------------------------------------ */
 
-/** Apply a texture as a curved decal wrapped onto a cylindrical surface.
- *  The decal is a short arc of a cylinder whose radius matches the glass
- *  body at the decal height, so it sits flush against the glass with no
- *  floating or clipping. depthWrite: false + polygonOffset keep it clean
- *  over the transparent glass body; renderOrder places it above the glass.
- *  opts: { radius, height, size, y, name, phiLength, phiStart, rotation }
- */
-function wrapDecal(group, texture, opts = {}) {
-  const tex = texture.clone();
-  const r = opts.radius || 0.16;
-  const size = opts.size || 0.14;
-  const h = opts.height || size;
-  const y = opts.y ?? 0;
-  const arcWidth = opts.arcWidth ?? (size * (opts.ratio || 0.55));
-  const phiLength = opts.phiLength ?? arcWidth / Math.max(r, 0.001);
-  const phiStart = opts.phiStart ?? (Math.PI / 2 - phiLength / 2); // centered on +Z
+const DECAL_LIFT = 0.002; // clearance above the glass; the body is faceted, so 0 would clip
+const LOGO_ASPECT = 200 / 80; // width / height of the SVGs in textures/logos
+const BADGE_ASPECT = 200 / 50; // same for the borosilicate and temperature badges
+const TEXT_ASPECT = 4;
 
-  const geo = new THREE.CylinderGeometry(r, r, h, 24, 1, false, phiStart, phiLength);
+/** Glass radius at height y, interpolated along a lathe profile of [radius, y] points. */
+function radiusAt(profile, y) {
+  for (let i = 1; i < profile.length; i++) {
+    const [r0, y0] = profile[i - 1];
+    const [r1, y1] = profile[i];
+    if (y <= y1) return y1 === y0 ? r1 : r0 + (r1 - r0) * Math.max(0, (y - y0) / (y1 - y0));
+  }
+  return profile[profile.length - 1][0];
+}
+
+/** Wrap a texture onto the front (+Z) of a glass body.
+ *  The decal is a flat width x height patch bent around the glass, so its
+ *  proportions are kept and it follows the slope of cones and spheres.
+ *  opts: { width, y, name } plus one of
+ *    profile - lathe profile of the body, axis along Y
+ *    radius  - constant tube radius, axis along Y, or along X with axis: 'x'
+ */
+function wrapDecal(group, texture, aspect, opts) {
+  const { width, y: centerY, profile, radius, axis, name } = opts;
+  const height = width / aspect;
+  const geo = new THREE.PlaneGeometry(width, height, 24, 12);
+  const pos = geo.attributes.position;
+  const midRadius = radius ?? radiusAt(profile, centerY);
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i);
+    const v = pos.getY(i);
+    if (axis === 'x') {
+      const a = (centerY + v) / radius;
+      const r = radius + DECAL_LIFT;
+      pos.setXYZ(i, u, Math.sin(a) * r, Math.cos(a) * r);
+    } else {
+      const a = u / midRadius;
+      const r = (radius ?? radiusAt(profile, centerY + v)) + DECAL_LIFT;
+      pos.setXYZ(i, Math.sin(a) * r, centerY + v, Math.cos(a) * r);
+    }
+  }
+  geo.computeVertexNormals();
+
   const mat = new THREE.MeshStandardMaterial({
-    map: tex,
+    // Shared, not cloned: a clone made before the image loads is marked for
+    // upload with no data behind it.
+    map: texture,
+    color: 0x8c8c8c, // the bench lights are strong enough to wash out the ink at full white
     transparent: true,
-    opacity: 1,
     depthWrite: false,
     side: THREE.DoubleSide,
-    roughness: 0.45,
-    metalness: 0.05,
+    roughness: 1,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
-  mat.name = `wrap-${opts.name || 'decal'}`;
+  mat.name = `wrap-${name}`;
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, y, 0);
-  if (opts.rotation) mesh.rotation.set(opts.rotation.x, opts.rotation.y, opts.rotation.z);
   mesh.renderOrder = 2;
-  mesh.polygonOffset = true;
-  mesh.polygonOffsetFactor = -1;
-  mesh.polygonOffsetUnits = -1;
   group.add(mesh);
   return mesh;
 }
 
-/** Apply a brand logo as a wrapped decal on the glass body. */
-function applyBrandLogo(group, brand, opts = {}) {
+/** Apply a brand logo as a wrapped decal. */
+function applyBrandLogo(group, brand, opts) {
   const logo = getBrandLogo(brand);
-  if (!logo) return;
-  wrapDecal(group, logo, {
-    radius: opts.radius ?? 0.16,
-    size: opts.size || 0.14,
-    y: opts.y ?? 0.3,
-    name: `enamel-${brand}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
+  if (logo) wrapDecal(group, logo, LOGO_ASPECT, { ...opts, name: `enamel-${brand}` });
 }
 
-/** Apply a badge (borosilicate, graduation, temperature) as a wrapped decal. */
-function applyBadge(group, name, opts = {}) {
-  const badge = getBadge(name);
-  if (!badge) return;
-  wrapDecal(group, badge, {
-    radius: opts.radius ?? 0.14,
-    size: opts.size || 0.10,
-    y: opts.y ?? 0.1,
-    name: `badge-${name}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
+/** Apply a badge (borosilicate, temperature) as a wrapped decal. */
+function applyBadge(group, badgeName, opts) {
+  const badge = getBadge(badgeName);
+  if (badge) wrapDecal(group, badge, BADGE_ASPECT, { ...opts, name: `badge-${badgeName}` });
 }
 
-/** Apply a brand logo to a glass group's children (kept for compatibility). */
-function applyBrandingToGroup(group, brand) {
-  applyBrandLogo(group, brand);
-}
-
-/** Apply a text decal (volume marking, micro-text) painted on a canvas
- *  and wrapped onto the glass body. opts: { text, radius, y, size, phiLength } */
-function applyTextDecal(group, text, opts = {}) {
+const textTextures = new Map();
+function textTexture(text) {
+  if (textTextures.has(text)) return textTextures.get(text);
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
+  c.height = 128;
+  c.width = c.height * TEXT_ASPECT;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'transparent';
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = 'bold 20px Consolas, "Courier New", monospace';
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 104px Consolas, "Courier New", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 48);
+  ctx.fillText(text, c.width / 2, c.height / 2, c.width - 16);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.name = `text-${text}`;
-  wrapDecal(group, tex, {
-    radius: opts.radius ?? 0.16,
-    size: opts.size || 0.12,
-    y: opts.y ?? 0.05,
-    name: `text-${text}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
+  textTextures.set(text, tex);
+  return tex;
+}
+
+/** Apply a volume marking such as "250 mL" as a wrapped decal. */
+function applyTextDecal(group, text, opts) {
+  wrapDecal(group, textTexture(text), TEXT_ASPECT, { ...opts, name: `text-${text}` });
 }
 
 /* ------------------------------------------------------------------ */
@@ -355,13 +354,11 @@ function buildRbFlask(def) {
   addCollar(group, top);
   const liquid = makeLiquidMesh(group);
   const bubbles = makeBubbles(group, { y0: 0.07 * s, y1: 0.35 * s, radius: 0.145 * s, centerY: 0.21 * s });
-  // Brand logo on the side, borosilicate badge near the base — wrapped onto the curved glass
-  applyBrandLogo(group, def.brand, { radius: 0.21 * s, y: 0.22 * s, size: 0.14 * s });
-  applyBadge(group, 'borosilicate', { radius: 0.13 * s, y: 0.07 * s, size: 0.11 * s });
-  applyBadge(group, 'temperature', { radius: 0.13 * s, y: 0.07 * s, size: 0.11 * s });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.20 * s, y: 0.34 * s, size: 0.10 * s });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.125 * s, y: 0.045 * s, size: 0.08 * s });
+  // Front markings, top to bottom
+  applyBrandLogo(group, def.brand, { profile, y: 0.3 * s, width: 0.2 * s });
+  applyTextDecal(group, `${def.capacity} mL`, { profile, y: 0.225 * s, width: 0.17 * s });
+  applyBadge(group, 'borosilicate', { profile, y: 0.17 * s, width: 0.18 * s });
+  applyBadge(group, 'temperature', { profile, y: 0.12 * s, width: 0.18 * s });
   return {
     group,
     ports: [top],
@@ -383,12 +380,11 @@ function buildErlenmeyer(def) {
   addCollar(group, top);
   const liquid = makeLiquidMesh(group);
   const bubbles = makeBubbles(group, { y0: 0.06 * s, y1: 0.32 * s, radius: 0.1 * s, centerY: 0.16 * s });
-  applyBrandLogo(group, def.brand, { radius: 0.15 * s, y: 0.22 * s, size: 0.14 * s });
-  applyBadge(group, 'borosilicate', { radius: 0.19 * s, y: 0.07 * s, size: 0.11 * s });
-  applyBadge(group, 'temperature', { radius: 0.19 * s, y: 0.07 * s, size: 0.11 * s });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.18 * s, y: 0.34 * s, size: 0.10 * s });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.185 * s, y: 0.045 * s, size: 0.08 * s });
+  // Front markings, top to bottom
+  applyBrandLogo(group, def.brand, { profile, y: 0.24 * s, width: 0.16 * s });
+  applyTextDecal(group, `${def.capacity} mL`, { profile, y: 0.18 * s, width: 0.16 * s });
+  applyBadge(group, 'borosilicate', { profile, y: 0.13 * s, width: 0.17 * s });
+  applyBadge(group, 'temperature', { profile, y: 0.08 * s, width: 0.17 * s });
   return {
     group,
     ports: [top],
@@ -410,11 +406,10 @@ function buildReceivingFlask(def = {}) {
   addCollar(group, top);
   const liquid = makeLiquidMesh(group);
   const bubbles = makeBubbles(group, { y0: 0.04, y1: 0.24, radius: 0.08 * w, centerY: 0.12 }, 8);
-  applyBrandLogo(group, def.brand, { radius: 0.10 * w, y: 0.18 * w, size: 0.12 * w });
-  applyBadge(group, 'borosilicate', { radius: 0.14 * w, y: 0.05 * w, size: 0.09 * w });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.09 * w, y: 0.26 * w, size: 0.09 * w });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.135 * w, y: 0.03 * w, size: 0.07 * w });
+  // Front markings, top to bottom
+  applyBrandLogo(group, def.brand, { profile, y: 0.18, width: 0.12 * w });
+  applyTextDecal(group, `${def.capacity} mL`, { profile, y: 0.13, width: 0.12 * w });
+  applyBadge(group, 'borosilicate', { profile, y: 0.08, width: 0.14 * w });
   return {
     group,
     ports: [top],
@@ -445,12 +440,11 @@ function buildBeaker(def = {}) {
     group.add(ring);
   }
   const liquid = makeLiquidMesh(group);
-  applyBrandLogo(group, def.brand, { radius: 0.17, y: 0.25, size: 0.15 });
-  applyBadge(group, 'borosilicate', { radius: 0.17, y: 0.08, size: 0.10 });
-  applyBadge(group, 'temperature', { radius: 0.17, y: 0.08, size: 0.10 });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.165, y: 0.34, size: 0.10 });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.165, y: 0.05, size: 0.08 });
+  // Front markings, placed in the gaps between the graduation rings
+  applyTextDecal(group, `${def.capacity} mL`, { profile, y: 0.31, width: 0.17 });
+  applyBrandLogo(group, def.brand, { profile, y: 0.25, width: 0.13 });
+  applyBadge(group, 'borosilicate', { profile, y: 0.13, width: 0.17 });
+  applyBadge(group, 'temperature', { profile, y: 0.07, width: 0.17 });
   return {
     group,
     ports: [],
@@ -474,8 +468,9 @@ function buildStillHead() {
   const sideDir = new THREE.Vector3(0.86, -0.51, 0);
   const side = makePort('cone-side', 'cone', 'NS 14/23', 0.275, 0.078, 0, sideDir.x, sideDir.y, sideDir.z);
   addCollar(group, side);
-  applyBrandLogo(group, 'Schott', { radius: 0.052, y: 0.22, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.052, y: 0.05, size: 0.09 });
+  // Front markings, top to bottom
+  applyBrandLogo(group, 'Schott', { radius: 0.052, y: 0.27, width: 0.09 });
+  applyBadge(group, 'borosilicate', { radius: 0.052, y: 0.13, width: 0.09 });
   return { group, ports: [bottom, top, side], liquid: null, liquidSpec: null, bubbles: null };
 }
 
@@ -502,8 +497,9 @@ function buildCondenser() {
   group.add(tubeBetween(new THREE.Vector3(0.28, -0.1, 0), new THREE.Vector3(0.28, -0.13, 0), 0.031, brandMaterial('Schott')));
   const outlet = makePort('cone-out', 'cone', 'NS 14/23', 0.28, -0.16, 0, 0, -1, 0);
   addCollar(group, outlet);
-  applyBrandLogo(group, 'Schott', { radius: 0.086, y: 0.05, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.086, y: -0.08, size: 0.09 });
+  // Front markings, running along the horizontal jacket
+  applyBrandLogo(group, 'Schott', { radius: 0.086, axis: 'x', y: 0.025, width: 0.16 });
+  applyBadge(group, 'borosilicate', { radius: 0.086, axis: 'x', y: -0.035, width: 0.16 });
   return { group, ports: [inlet, outlet], liquid: null, liquidSpec: null, bubbles: null };
 }
 
@@ -527,8 +523,9 @@ function buildColumn() {
     right.rotation.z = Math.PI / 2;
     group.add(right);
   }
-  applyBrandLogo(group, 'Schott', { radius: 0.064, y: 0.22, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.064, y: 0.05, size: 0.09 });
+  // Front markings, top to bottom
+  applyBrandLogo(group, 'Schott', { radius: 0.064, y: 0.27, width: 0.11 });
+  applyBadge(group, 'borosilicate', { radius: 0.064, y: 0.13, width: 0.11 });
   return { group, ports: [bottom, top], liquid: null, liquidSpec: null, bubbles: null };
 }
 
@@ -577,7 +574,7 @@ function buildMantle() {
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), ledMat);
   led.position.set(0.06, 0.06, 0.345);
   group.add(led);
-  // Machine badge on the front panel
+  // Machine badge on the front panel, between the knob and the LED
   const badgeTex = getBadge('mantle');
   if (badgeTex) {
     const badgeMat = new THREE.MeshStandardMaterial({
@@ -586,8 +583,8 @@ function buildMantle() {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.11), badgeMat);
-    badgeMesh.position.set(0, 0.06, 0.346);
+    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.042), badgeMat);
+    badgeMesh.position.set(0.01, 0.06, 0.342);
     group.add(badgeMesh);
   }
   // feet
@@ -647,9 +644,11 @@ function buildBurette() {
   liq.visible = false;
   liq.position.y = 0.3;
   group.add(liq);
-  applyBrandLogo(group, 'Kimble', { radius: 0.03, y: 0.75, size: 0.12 });
-  applyBadge(group, 'borosilicate', { radius: 0.03, y: 0.34, size: 0.09 });
-  applyBadge(group, 'temperature', { radius: 0.03, y: 0.34, size: 0.09 });
+  // Front markings, placed in the gaps between the graduation rings
+  applyBrandLogo(group, 'Kimble', { radius: 0.03, y: 0.8925, width: 0.055 });
+  applyTextDecal(group, '50 mL', { radius: 0.03, y: 0.8275, width: 0.055 });
+  applyBadge(group, 'borosilicate', { radius: 0.03, y: 0.6325, width: 0.055 });
+  applyBadge(group, 'temperature', { radius: 0.03, y: 0.5675, width: 0.055 });
   return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null, buretteLiquid: liq };
 }
 
@@ -667,7 +666,7 @@ function buildRetortStand() {
     jaw.rotation.z = Math.PI * 0.25;
     group.add(jaw);
   }
-  // Machine badge on the base
+  // Machine badge lying flat on the base
   const badgeTex = getBadge('station');
   if (badgeTex) {
     const badgeMat = new THREE.MeshStandardMaterial({
@@ -676,9 +675,9 @@ function buildRetortStand() {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.11), badgeMat);
-    badgeMesh.position.set(0.18, 0.035, 0);
-    badgeMesh.rotation.y = Math.PI / 4;
+    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.096), badgeMat);
+    badgeMesh.position.set(0.14, 0.042, 0.09);
+    badgeMesh.rotation.x = -Math.PI / 2;
     group.add(badgeMesh);
   }
   return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null };

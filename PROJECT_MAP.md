@@ -20,8 +20,8 @@ C:\games\labgame\
 │   │   └── contracts.js    # CONTRACTS (c1–c5), prerequisites, rewards, deadlines, availableContracts()
 │   ├── scene/
 │   │   ├── labScene.js     # Three.js renderer, room, lights, orbit controls, ResizeObserver, render frame loop (LabScene.start)
-│   │   ├── glassware.js    # Procedural borosilicate glassware builders, MATERIALS, brand logo textures, applyBrandingToGroup
-│   │   ├── brandLogos.js   # Base64 SVG placeholder logos per manufacturer (Kimble, Schott, Corning, Pyrex, Simax, Sigma)
+│   │   ├── glassware.js    # Procedural borosilicate glassware builders, MATERIALS, front markings wrapped to the glass profile (wrapDecal)
+│   │   ├── brandLogos.js   # Loads the logo and badge SVGs in src/assets/textures (each needs width and height to upload to WebGL)
 │   │   ├── apparatus.js    # Apparatus class: node graph, NS joint snapping, drag, select, assemblies, port highlights, raycasting
 │   │   ├── labVisuals.js   # Shared visuals: MAT materials, CanvasTextures, boxes/cylinders, bottles, boxes, screens, floor decals
 │   │   ├── firstPerson.js  # FirstPersonController: PointerLockControls, WASD, head bob, placement ghosts, pouring
@@ -91,7 +91,7 @@ ui/*.js ─────────► src/main.js (BenchPanel, createStoreUI, c
 ## 4. Assets, configs, scripts
 
 - **3D models:** Fully procedural — no external model files. Geometry built in `glassware.js` (lathes, cylinders, toruses, cones) and `labVisuals.js` (boxes, shared geometries).
-- **Textures:** Procedural `CanvasTexture`s generated at runtime (bench top, pack texture, floor decals, wall sign, exit sign, GHS label paints in `stations.js`/`labVisuals.js`). Brand logos are base64 data URIs in `brandLogos.js`.
+- **Textures:** Procedural `CanvasTexture`s generated at runtime (bench top, pack texture, floor decals, wall sign, exit sign, GHS label paints in `stations.js`/`labVisuals.js`). Brand logos and badges are SVG files in `src/assets/textures`, loaded by `brandLogos.js`.
 - **Audio:** None.
 - **Data definitions:** `src/data/catalog.js` (items, joints, GHS, products, reagent composition), `src/data/contracts.js` (5 contracts).
 - **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`.
