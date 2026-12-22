@@ -66,7 +66,7 @@ data/catalog.js ────┐
                     ├─► ui/store.js / ui/inventory.js (catalog rendering)
                     └─► src/state.js (ITEMS for bottle pack unpacking)
 data/contracts.js ──┤
-                    ├─► scene/stations.js (validateShipment import)
+                    ├─► scene/stations.js (CONTRACTS)
                     ├─► src/main.js (CONTRACTS, availableContracts)
                     └─► ui/contracts.js
 sim/chemistry.js ───┤
