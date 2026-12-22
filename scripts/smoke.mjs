@@ -1,24 +1,16 @@
 // Dev smoke test: drives the built app in headless Chrome via puppeteer-core.
 // Usage: node scripts/smoke.mjs [url]
-import puppeteer from 'puppeteer-core';
+import { launchBrowser, newPage, SHOTS } from './lib/browser.mjs';
 import path from 'node:path';
-import fs from 'node:fs';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
-fs.mkdirSync(SHOTS, { recursive: true });
 
-const browser = await puppeteer.launch({
-  executablePath: CHROME,
-  headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
-  defaultViewport: { width: 1440, height: 900 },
-});
+const browser = await launchBrowser();
 
-const page = await browser.newPage();
+const page = await newPage(browser);
 const errors = [];
 const logs = [];
+const check = (ok, what) => { if (!ok) errors.push(`[check] ${what}`); };
 page.on('console', (msg) => {
   const type = msg.type();
   const text = msg.text();
@@ -197,7 +189,7 @@ try {
 
   // wait for distillation; poll receiver volume
   let last = '';
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 120; i++) {
     await sleep(1000);
     const st = await page.evaluate(() => {
       const a = window.CHEMWORKS.apparatus;
@@ -216,7 +208,7 @@ try {
     const line = `t+${i + 1}s recv=${st.recvVol.toFixed(1)}mL eth=${(st.recvVol > 0 ? (st.recvEth / st.recvVol) * 100 : 0).toFixed(1)}% flask=${st.flaskVol.toFixed(1)}mL ${st.flaskTemp.toFixed(1)}°C boil=${st.boiling} cond=${st.condensing}`;
     if (i % 3 === 0) console.log('DISTILL', line);
     last = line;
-    if (st.recvVol >= 100) break;
+    if (st.recvVol >= 99) break; // the 100 mL flask tops out at 99.5 mL
   }
   console.log('DISTILL END', last);
   await shot('08-bench-distilled');
@@ -296,7 +288,9 @@ try {
   await sleep(400);
   await shot('15-ship-success');
   console.log('VALIDATE CLICKED', validateClicked, 'CONFIRM CLICKED', confirmClicked);
-  console.log('FINAL', JSON.stringify(await summary(), null, 1));
+  const final = await summary();
+  console.log('FINAL', JSON.stringify(final, null, 1));
+  check(final.contracts.completed.includes('c1'), 'contract c1 was not completed');
 
   // unlock check: store should now show 500 mL flask & Vigreux column
   await page.evaluate(() => document.querySelector('[data-modal-action="close"]')?.click());

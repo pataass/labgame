@@ -1,18 +1,12 @@
 // Verifies real mouse interaction on the 3D bench: click-select, click-to-snap ports, drag-move, deselect.
-import puppeteer from 'puppeteer-core';
+import { launchBrowser, newPage, SHOTS } from './lib/browser.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
-const browser = await puppeteer.launch({
-  executablePath: CHROME,
-  headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
-  defaultViewport: { width: 1440, height: 900 },
-});
-const page = await browser.newPage();
+const browser = await launchBrowser();
+const page = await newPage(browser);
 const errors = [];
+const check = (ok, what) => { if (!ok) errors.push(`[check] ${what}`); };
 page.on('console', (m) => { if (m.type() === 'error') errors.push('[console.error] ' + m.text()); });
 page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -91,33 +85,40 @@ try {
   await clickAt(await nodeBodyScreen(ids.flask, 0.28));
   let s = await state();
   console.log('1) after clicking flask body → selected =', s.selected, s.selected === ids.flask ? 'OK' : 'FAIL');
+  check(s.selected === ids.flask, '1) flask was not selected');
 
   // 2) click cyan cone-bottom port on still head → snaps flask↔head
   await clickAt(await portScreen(ids.head, 'cone-bottom'));
   s = await state();
   console.log('2) after clicking head cone-bottom port → conns =', JSON.stringify(s.conns));
+  check(s.conns.length === 1, '2) still head did not snap to the flask');
 
   // 3) click still head body → selects head; click condenser socket-in port → snaps
   await clickAt(await nodeBodyScreen(ids.head, 0.2));
   s = await state();
   console.log('3) after clicking head body → selected =', s.selected, s.selected === ids.head ? 'OK' : 'FAIL');
+  check(s.selected === ids.head, '3) still head was not selected');
   await clickAt(await portScreen(ids.cond, 'socket-in'));
   s = await state();
   console.log('4) after clicking condenser socket-in → conns =', JSON.stringify(s.conns));
+  check(s.conns.length === 2, '4) condenser did not snap to the still head');
 
   // 5) select condenser, click receiver socket → snaps
   await clickAt(await nodeBodyScreen(ids.cond, 0.02));
   s = await state();
   console.log('5) after clicking condenser body → selected =', s.selected, s.selected === ids.cond ? 'OK' : 'FAIL');
+  check(s.selected === ids.cond, '5) condenser was not selected');
   await clickAt(await portScreen(ids.recv, 'socket'));
   s = await state();
   console.log('6) after clicking receiver socket → conns =', JSON.stringify(s.conns));
+  check(s.conns.length === 3, '6) receiver did not snap to the condenser');
   await page.screenshot({ path: path.join(SHOTS, '30-pointer-assembled.png') });
 
   // 7) click empty bench → deselect
   await clickAt({ x: 720, y: 760 });
   s = await state();
   console.log('7) after clicking empty bench → selected =', s.selected);
+  check(s.selected === null, '7) clicking the empty bench did not deselect');
 
   // 8) drag the mantle+flask assembly: press on flask, move, release
   const before = (await state()).nodes.find((n) => n.item === 'heatingMantle').pos;
@@ -136,11 +137,14 @@ try {
   const after = s.nodes.find((n) => n.item === 'heatingMantle').pos;
   const flaskAfter = s.nodes.find((n) => n.uid === ids.flask).pos;
   console.log('8) drag assembly: mantle', JSON.stringify(before), '→', JSON.stringify(after), '| flask', JSON.stringify(flaskAfter), '| conns kept:', s.conns.length);
+  check(before.join() !== after.join(), '8) dragging did not move the assembly');
+  check(s.conns.length === 3, '8) dragging broke a connection');
   await page.screenshot({ path: path.join(SHOTS, '31-pointer-dragged.png') });
 
   // 9) orbit with drag on empty space should still work (controls enabled after drag)
   const controlsEnabled = await page.evaluate(() => window.CHEMWORKS.lab.controls.enabled);
   console.log('9) orbit controls enabled after interactions:', controlsEnabled);
+  check(controlsEnabled, '9) orbit controls stayed disabled');
 } catch (err) {
   errors.push('[test] ' + err.message + '\n' + err.stack);
 } finally {

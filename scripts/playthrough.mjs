@@ -1,23 +1,15 @@
 // Full contract-chain playthrough (c1..c5) against the built app in headless Chrome.
 // Chemistry, distillation and shipping validation all run through the real app code;
 // only the waiting for deliveries is fast-forwarded.
-import puppeteer from 'puppeteer-core';
+import { launchBrowser, newPage, SHOTS } from './lib/browser.mjs';
 import path from 'node:path';
-import fs from 'node:fs';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
-fs.mkdirSync(SHOTS, { recursive: true });
 
-const browser = await puppeteer.launch({
-  executablePath: CHROME,
-  headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
-  defaultViewport: { width: 1440, height: 900 },
-});
-const page = await browser.newPage();
+const browser = await launchBrowser();
+const page = await newPage(browser);
 const errors = [];
+const check = (ok, what) => { if (!ok) errors.push(`[check] ${what}`); };
 page.on('console', (msg) => {
   if (msg.type() === 'error') errors.push(`[console.error] ${msg.text()}`);
 });
@@ -198,6 +190,7 @@ async function shipViaUI(contractId, bottleUid) {
 
 function printChecks(name, ship) {
   const failed = ship.inspection.passed.filter((c) => !c.ok);
+  check(failed.length === 0 && ship.inspection.passed.length > 0, `${name} failed inspection`);
   console.log(`${name}: checks=${ship.inspection.passed.length} failed=${failed.length}${failed.length ? ' -> ' + failed.map((f) => f.text).join(' || ') : ''} | modal="${ship.result.slice(0, 90)}"`);
 }
 
@@ -405,6 +398,8 @@ try {
   snap = await page.evaluate(() => window.T.snapshot());
   console.log('FINAL:', JSON.stringify({ budget: snap.budget, completed: snap.completed, active: snap.active, failed: snap.failed, bottles: snap.bottles.length }));
 
+  check(snap.completed.join() === 'c1,c2,c3,c4,c5', `completed contracts were ${snap.completed.join() || 'none'}`);
+
   // persistence check: reload and confirm state survives
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
@@ -414,6 +409,8 @@ try {
     return { budget: g.state.budget, completed: g.state.contracts.completed.map((x) => x.id), nodes: [...window.CHEMWORKS.apparatus.nodes.values()].length, conns: window.CHEMWORKS.apparatus.connections.length };
   });
   console.log('AFTER RELOAD:', JSON.stringify(after));
+  check(after.budget === snap.budget && after.completed.join() === snap.completed.join(), 'progress did not survive a reload');
+  check(after.nodes > 0 && after.conns > 0, 'bench apparatus did not survive a reload');
   await shot('26-after-reload');
 } catch (err) {
   errors.push(`[test] ${err.message}\n${err.stack || ''}`);

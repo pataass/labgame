@@ -60,4 +60,15 @@ src/ui/labeler.js        interactive GHS label generator
 
 ## Verification scripts
 
-`scripts/smoke.mjs` (UI-driven Contract #1 loop), `scripts/playthrough.mjs` (all five contracts end-to-end, including persistence after reload) and `scripts/pointertest.mjs` (real mouse click-select, click-to-snap, drag and deselect) drive the built app in headless Chrome via `puppeteer-core`. Start `npm run preview` first, then run e.g. `node scripts/playthrough.mjs`. The scripts expect Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe` and write screenshots to `scripts/shots/`.
+`scripts/smoke.mjs` (UI-driven Contract #1 loop), `scripts/playthrough.mjs` (all five contracts end-to-end, including persistence after reload) and `scripts/pointertest.mjs` (real mouse click-select, click-to-snap, drag and deselect) drive the built app in headless Chrome via `puppeteer-core`.
+
+```bash
+npm ci
+npm run build
+npm test               # all three, drawing the 3D view (needs a graphics card)
+npm run test:no-gpu    # all three without drawing the 3D view
+```
+
+Both commands serve `dist/` themselves. To run a single test, add its name, e.g. `npm test -- smoke`. The scripts look for Chrome in its usual place on Windows, macOS and Linux; set `CHROME_PATH` to use another Chrome or Chromium. Screenshots go to `scripts/shots/`, or `scripts/shots/no-gpu/` when the 3D view is not drawn.
+
+GitHub Actions runs the build and `npm run test:no-gpu` on every pull request and every push to `main`. That covers the game logic, UI and mouse interaction, but not how the 3D view looks.
