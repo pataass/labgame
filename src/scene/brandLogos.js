@@ -1,112 +1,127 @@
-// Brand logo & badge assets — clean SVG decals for glassware and lab machines.
-// SVG files live under src/assets/textures/{logos,badges}/ and are imported as URLs
-// via Vite (?url suffix) so THREE.TextureLoader can fetch them at runtime.
+// Brand logos for the glass markings and nameplates for the lab machines.
+//
+// Real logos are optional: drop <brand>.svg into src/assets/brands/ (git-ignored,
+// the repo is public) and the build picks it up. Any brand without a file there
+// uses the stand-in from src/assets/textures/logos/.
 
 import * as THREE from 'three';
 
-import kimbleLogo from '../assets/textures/logos/kimble.svg?url';
-import schottLogo from '../assets/textures/logos/schott.svg?url';
-import corningLogo from '../assets/textures/logos/corning.svg?url';
-import pyrexLogo from '../assets/textures/logos/pyrex.svg?url';
-import simaxLogo from '../assets/textures/logos/simax.svg?url';
-import sigmaLogo from '../assets/textures/logos/sigma.svg?url';
+const urls = (modules) =>
+  Object.fromEntries(Object.entries(modules).map(([path, url]) => [path.split('/').pop().replace(/\.svg$/i, '').toLowerCase(), url]));
 
-import borosilicateBadge from '../assets/textures/badges/borosilicate.svg?url';
-import graduationBadge from '../assets/textures/badges/graduation.svg?url';
-import temperatureBadge from '../assets/textures/badges/temperature.svg?url';
+const REAL_LOGOS = urls(import.meta.glob('../assets/brands/*.svg', { query: '?url', import: 'default', eager: true }));
+const FALLBACK_LOGOS = urls(import.meta.glob('../assets/textures/logos/*.svg', { query: '?url', import: 'default', eager: true }));
+const BADGES = urls(import.meta.glob('../assets/textures/badges/*.svg', { query: '?url', import: 'default', eager: true }));
 
-import mantleBadge from '../assets/textures/badges/mantle-badge.svg?url';
-import jackBadge from '../assets/textures/badges/jack-badge.svg?url';
-import stationBadge from '../assets/textures/badges/station-badge.svg?url';
-import buretteBadge from '../assets/textures/badges/burette-badge.svg?url';
+/** File names tried for a brand, e.g. 'Sigma Aldrich' -> sigma-aldrich, sigma. */
+function brandKeys(brand) {
+  const slug = String(brand || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
+  return [...new Set([slug, slug.split('-')[0]])].filter(Boolean);
+}
 
-/* ------------------------------------------------------------------ */
-/*  Asset URL maps                                                    */
-/* ------------------------------------------------------------------ */
+export function brandLogoUrl(brand) {
+  for (const set of [REAL_LOGOS, FALLBACK_LOGOS]) {
+    for (const key of brandKeys(brand)) if (set[key]) return set[key];
+  }
+  return null;
+}
 
-export const BRAND_LOGO_URL = {
-  Kimble: kimbleLogo,
-  Schott: schottLogo,
-  Corning: corningLogo,
-  Pyrex: pyrexLogo,
-  Simax: simaxLogo,
-  Sigma: sigmaLogo,
+/** True when a real logo file (not the stand-in) is present for the brand. */
+export function hasRealLogo(brand) {
+  return brandKeys(brand).some((key) => !!REAL_LOGOS[key]);
+}
+
+const images = new Map();
+function loadImage(url) {
+  if (!images.has(url)) {
+    images.set(url, new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Could not load ${url.slice(0, 80)}`));
+      img.src = url;
+    }));
+  }
+  return images.get(url);
+}
+
+/** Crop box of the visible pixels, so a logo fills the space it is given. */
+function inkBox(ctx, w, h) {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] < 12) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+const inks = new Map();
+/** One-colour print of a brand logo as a tightly cropped canvas. */
+export function loadLogoInk(brand, color) {
+  const url = brandLogoUrl(brand);
+  if (!url) return Promise.resolve(null);
+  const key = `${url}|${color}`;
+  if (!inks.has(key)) {
+    inks.set(key, loadImage(url).then((img) => {
+      const aspect = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+      const w = aspect >= 1 ? 1024 : Math.round(1024 * aspect);
+      const h = Math.max(1, Math.round(w / aspect));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const ink = inkBox(ctx, w, h);
+      if (!ink) return null;
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, w, h);
+      const out = document.createElement('canvas');
+      out.width = ink.w;
+      out.height = ink.h;
+      out.getContext('2d').drawImage(c, ink.x, ink.y, ink.w, ink.h, 0, 0, ink.w, ink.h);
+      return out;
+    }).catch((err) => {
+      console.error('[CHEMWORKS] logo', err.message);
+      return null;
+    }));
+  }
+  return inks.get(key);
+}
+
+const BADGE_FILES = {
+  borosilicate: 'borosilicate',
+  graduation: 'graduation',
+  temperature: 'temperature',
+  mantle: 'mantle-badge',
+  jack: 'jack-badge',
+  station: 'station-badge',
+  burette: 'burette-badge',
 };
-
-export const BADGE_URL = {
-  borosilicate: borosilicateBadge,
-  graduation: graduationBadge,
-  temperature: temperatureBadge,
-  mantle: mantleBadge,
-  jack: jackBadge,
-  station: stationBadge,
-  burette: buretteBadge,
-};
-
-/* ------------------------------------------------------------------ */
-/*  Texture caches                                                    */
-/* ------------------------------------------------------------------ */
-
-const brandLogos = new Map();
 const badges = new Map();
 
-function loadTexture(url, name) {
-  const tex = new THREE.TextureLoader().load(url);
-  tex.name = name;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  return tex;
-}
-
-function initBrandLogos() {
-  for (const [brand, url] of Object.entries(BRAND_LOGO_URL)) {
-    brandLogos.set(brand, loadTexture(url, brand));
-  }
-  for (const [name, url] of Object.entries(BADGE_URL)) {
-    badges.set(name, loadTexture(url, name));
-  }
-}
-initBrandLogos();
-
-/* ------------------------------------------------------------------ */
-/*  Public API                                                        */
-/* ------------------------------------------------------------------ */
-
-/** Register (or override) a brand logo texture. */
-export function addBrandLogo(brandName, texture) {
-  if (texture) {
-    brandLogos.set(brandName, texture);
-  } else if (BRAND_LOGO_URL[brandName] && !brandLogos.has(brandName)) {
-    brandLogos.set(brandName, loadTexture(BRAND_LOGO_URL[brandName], brandName));
-  }
-}
-
-/** Get a brand logo texture by brand name. */
-export function getBrandLogo(brandName) {
-  return brandLogos.get(brandName) || null;
-}
-
-/** Register (or override) a badge texture. */
-export function addBadge(name, texture) {
-  if (texture) {
-    badges.set(name, texture);
-  } else if (BADGE_URL[name] && !badges.has(name)) {
-    badges.set(name, loadTexture(BADGE_URL[name], name));
-  }
-}
-
-/** Get a badge texture by name. */
+/** Machine nameplate texture. The canvas keeps one size, so the GPU texture is never re-allocated. */
 export function getBadge(name) {
-  return badges.get(name) || null;
-}
-
-/** List all registered brand names. */
-export function listBrands() {
-  return Array.from(brandLogos.keys());
-}
-
-/** List all registered badge names. */
-export function listBadges() {
-  return Array.from(badges.keys());
+  const url = BADGES[BADGE_FILES[name]];
+  if (!url) return null;
+  if (!badges.has(name)) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 308;
+    const tex = new THREE.CanvasTexture(c);
+    tex.name = `badge-${name}`;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    loadImage(url).then((img) => {
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      tex.needsUpdate = true;
+    }).catch((err) => console.error('[CHEMWORKS] badge', err.message));
+    badges.set(name, tex);
+  }
+  return badges.get(name);
 }

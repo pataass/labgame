@@ -1,36 +1,65 @@
+/* ============================================================
+   CHEMWORKS — glassware and bench hardware models
+   Jointed glass is modelled in millimetres (data/glassDims.js) and scaled once.
+   Every jointed piece is planar: all ports lie in its local XY plane and local
+   +Z is the printed front. scene/apparatus.js relies on that to pose assemblies.
+   ============================================================ */
 import * as THREE from 'three';
-import { JOINT } from '../data/catalog.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ARM_SLOPE_DEG, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
 import { analyzeContents } from '../sim/chemistry.js';
-import { getBrandLogo, getBadge } from './brandLogos.js';
+import { getBadge, loadLogoInk } from './brandLogos.js';
+import { JACK_REST } from './seating.js';
+
+const ARM = THREE.MathUtils.degToRad(ARM_SLOPE_DEG);
 
 /* ------------------------------------------------------------------ */
 /*  Materials                                                         */
 /* ------------------------------------------------------------------ */
 
-export const MATERIALS = {
-  // Base glass material — borosilicate 3.3, thin walls, crisp refraction
-  glass: new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
+/**
+ * Clear thin-walled glass. The diffuse term is black, so the surface only adds
+ * reflections; opacity rises towards grazing angles, which gives the thin dark
+ * edge lines of real glass and keeps inner tubes and liquids visible.
+ */
+function makeClearGlass() {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0x000000,
     metalness: 0,
-    roughness: 0.05,
-    transmission: 0.95,
-    thickness: 0.03,
+    roughness: 0.03,
     ior: 1.47,
+    envMapIntensity: 1.15,
     transparent: true,
-    opacity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.4,
-    side: THREE.DoubleSide,
     depthWrite: false,
-  }),
-  // Frosted ground-glass joint — translucent, matte
+    side: THREE.DoubleSide,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+  mat.name = 'clear-glass';
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float glassFacing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
+       float glassEdge = pow( 1.0 - glassFacing, 3.2 );
+       float glassAlpha = clamp( 0.012 + 0.62 * glassEdge, 0.0, 1.0 );
+       gl_FragColor = vec4( outgoingLight + vec3( 0.030, 0.042, 0.050 ) * glassAlpha, glassAlpha );`
+    );
+  };
+  return mat;
+}
+
+export const MATERIALS = {
+  glass: makeClearGlass(),
+  // Ground-glass joint: matte, translucent
   frost: new THREE.MeshStandardMaterial({
-    color: 0xdde7f0,
-    roughness: 0.92,
-    metalness: 0.0,
+    color: 0xc9d1d6,
+    roughness: 1,
+    metalness: 0,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.52,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   }),
   metal: new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.32, metalness: 0.9 }),
   darkMetal: new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.48, metalness: 0.65 }),
@@ -38,102 +67,808 @@ export const MATERIALS = {
   rubber: new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.9, metalness: 0.0 }),
   brass: new THREE.MeshStandardMaterial({ color: 0xb07a2c, roughness: 0.35, metalness: 0.9 }),
   bubble: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
-
-  // Enamel decal — crisp badge material for logo markings on glass
-  enamelDecal: new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.45,
-    metalness: 0.05,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  }),
-  // Machine metal — brushed stainless for lab equipment housings
-  machineMetal: new THREE.MeshStandardMaterial({
-    color: 0x374151,
-    roughness: 0.35,
-    metalness: 0.9,
-  }),
-  machineTrim: new THREE.MeshStandardMaterial({
-    color: 0x9ca3af,
-    roughness: 0.2,
-    metalness: 0.9,
-  }),
-
-  /* Branded glass types with manufacturer-specific tints — thin borosilicate walls */
-  kimbleGlass: new THREE.MeshPhysicalMaterial({
-    color: 0xf0f8ff,
-    metalness: 0,
-    roughness: 0.045,
-    transmission: 0.95,
-    thickness: 0.03,
-    ior: 1.47,
-    transparent: true,
-    opacity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.4,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  }),
-  schottGlass: new THREE.MeshPhysicalMaterial({
-    color: 0xe8f0f8,
-    metalness: 0,
-    roughness: 0.04,
-    transmission: 0.95,
-    thickness: 0.03,
-    ior: 1.473,
-    transparent: true,
-    opacity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.03,
-    envMapIntensity: 1.4,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  }),
-  corningGlass: new THREE.MeshPhysicalMaterial({
-    color: 0xf5f5f0,
-    metalness: 0,
-    roughness: 0.04,
-    transmission: 0.95,
-    thickness: 0.03,
-    ior: 1.49,
-    transparent: true,
-    opacity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.4,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  }),
-  pyrexGlass: new THREE.MeshPhysicalMaterial({
-    color: 0xfaebd0,
-    metalness: 0,
-    roughness: 0.05,
-    transmission: 0.95,
-    thickness: 0.03,
-    ior: 1.49,
-    transparent: true,
-    opacity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.4,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  }),
 };
+MATERIALS.glass.userData.seeThrough = true;
+MATERIALS.frost.userData.seeThrough = true;
+MATERIALS.bubble.userData.seeThrough = true;
 
-const JOINTS = { 'NS 29/32': JOINT.NS2932, 'NS 14/23': JOINT.NS1423 };
+/** Studio reflections for the glass only; the room keeps its own environment. */
+export function setGlassEnvironment(texture) {
+  MATERIALS.glass.envMap = texture;
+  MATERIALS.glass.needsUpdate = true;
+}
+
+/* Draw order inside a piece: liquid, glass, ground zones, print. */
+const ORDER = { liquid: 1, glass: 2, frost: 3, print: 4 };
 
 /* ------------------------------------------------------------------ */
-/*  Geometry helpers                                                   */
+/*  Geometry: rings swept along a planar path                          */
 /* ------------------------------------------------------------------ */
 
-function lathe(profile, mat, segments = 44) {
-  const pts = profile.map(([x, y]) => new THREE.Vector2(Math.max(0.0006, x), y));
-  const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, segments), mat);
+const geoCache = new Map();
+function cached(key, make) {
+  if (!geoCache.has(key)) geoCache.set(key, make());
+  return geoCache.get(key);
+}
+
+const CREASE = Math.cos(THREE.MathUtils.degToRad(38));
+
+/**
+ * Build a surface from rings { x, y, r, tx, ty } (mm). Each ring is a circle
+ * around the path tangent; the list may turn back on itself to form a closed,
+ * thin-walled shell. Options per ring:
+ *   onBody: R  — ring lies on a tube of radius R whose axis passes (x, y)
+ *   cut: k     — shear the ring along the tangent, for angled drip tips
+ */
+function ringGeometry(rings, seg = 64) {
+  const faces = [];
+  for (let i = 0; i < rings.length - 1; i++) {
+    const a = rings[i];
+    const b = rings[i + 1];
+    let tx = a.tx + b.tx;
+    let ty = a.ty + b.ty;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    const ax = a.onBody ? a.x + a.tx * a.onBody : a.x;
+    const ay = a.onBody ? a.y + a.ty * a.onBody : a.y;
+    const ds = (b.x - ax) * tx + (b.y - ay) * ty;
+    const dr = b.r - a.r;
+    const len = Math.hypot(ds, dr);
+    if (len < 1e-6) continue;
+    faces.push({ a, b, nr: ds / len, nt: -dr / len });
+  }
+  const pos = [];
+  const nor = [];
+  const idx = [];
+  const blend = (f, g) => {
+    if (!g || f.nr * g.nr + f.nt * g.nt < CREASE) return [f.nr, f.nt];
+    const l = Math.hypot(f.nr + g.nr, f.nt + g.nt) || 1;
+    return [(f.nr + g.nr) / l, (f.nt + g.nt) / l];
+  };
+  const pushRing = (ring, [nr, nt]) => {
+    const nx = -ring.ty;
+    const ny = ring.tx;
+    for (let j = 0; j <= seg; j++) {
+      const ang = (j / seg) * Math.PI * 2;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const o = ring.r * c;
+      let z = ring.r * s;
+      let along = (ring.cut || 0) * o;
+      if (ring.onBody) {
+        z = Math.min(ring.r, ring.onBody * 0.96) * s;
+        along = Math.sqrt(ring.onBody ** 2 - z * z);
+      }
+      pos.push((ring.x + nx * o + ring.tx * along) * MM, (ring.y + ny * o + ring.ty * along) * MM, z * MM);
+      nor.push(nx * c * nr + ring.tx * nt, ny * c * nr + ring.ty * nt, s * nr);
+    }
+  };
+  faces.forEach((f, i) => {
+    const base = pos.length / 3;
+    pushRing(f.a, blend(f, faces[i - 1]));
+    pushRing(f.b, blend(f, faces[i + 1]));
+    for (let j = 0; j < seg; j++) {
+      const p = base + j;
+      const q = p + seg + 1;
+      idx.push(p, p + 1, q, p + 1, q + 1, q);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+/** Rings for a turned profile [[radius, y], ...] around the local Y axis. */
+const turned = (profile) => profile.map(([r, y]) => ({ x: 0, y, r: Math.max(0.01, r), tx: 0, ty: 1 }));
+
+/** Point at distance s along a straight axis starting at (x, y) with slope angle a. */
+const onAxis = (x, y, a) => (s, r, extra) => ({
+  x: x + Math.cos(a) * s,
+  y: y + Math.sin(a) * s,
+  r,
+  tx: Math.cos(a),
+  ty: Math.sin(a),
+  ...extra,
+});
+
+/** Close a tube: outer rings forward, then the bore back. */
+function shell(outer, wall) {
+  const inner = outer.map((p) => ({ ...p, r: Math.max(0.2, p.bore ?? p.r - wall) }));
+  return [...outer, ...inner.reverse()];
+}
+
+function addMesh(group, geo, mat, order) {
+  const m = new THREE.Mesh(geo, mat);
+  m.renderOrder = order;
+  group.add(m);
+  return m;
+}
+const addGlass = (group, key, rings, seg) => addMesh(group, cached(key, () => ringGeometry(rings(), seg)), MATERIALS.glass, ORDER.glass);
+const addFrost = (group, key, rings) => addMesh(group, cached(key, () => ringGeometry(rings())), MATERIALS.frost, ORDER.frost);
+
+function makePort(id, type, size, x, y, angle) {
+  return {
+    id,
+    type,
+    size,
+    localPos: new THREE.Vector3(x * MM, y * MM, 0),
+    localDir: new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0),
+  };
+}
+const UP = Math.PI / 2;
+const DOWN = -Math.PI / 2;
+
+/* ------------------------------------------------------------------ */
+/*  Ground joints                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Ground socket. Distances run from the wide-end reference plane into the glass;
+ * a cone's wide end lands on the same plane, so mated surfaces coincide.
+ */
+function socketRings(at, size) {
+  const j = NS[size];
+  const top = -RIM_ABOVE_PORT;
+  const rt = j.wide / 2 + j.wall;
+  const rb = j.narrow / 2 + j.wall;
+  const rim = j.rim / 2;
+  const bead = [
+    at(top + j.rimH + 1.4, rt),
+    at(top + j.rimH, (rt + rim) / 2 + 0.4),
+    at(top + j.rimH - 1.2, rim),
+    at(top + 1.5, rim),
+    at(top + 0.45, rim - 0.7),
+    at(top, rim - 1.8),
+    at(top, j.wide / 2 + 0.7),
+    at(top + 0.7, j.wide / 2 + 0.15),
+    at(0, j.wide / 2),
+  ];
+  return {
+    outer: [at(j.length + 1, rb), ...bead.slice(0, 7)], // up the outside to the rim
+    bore: [...bead.slice(7), at(j.length, j.narrow / 2)], // down the ground bore
+    frost: [...bead, at(j.length, j.narrow / 2)],
+  };
+}
+
+/** Frosted ground surface of a cone, a hair outside the clear shell. */
+const coneFrost = (at, size) => [at(0, NS[size].wide / 2), at(NS[size].length, NS[size].narrow / 2)];
+
+/** Clear shell rings for a cone and its angled drip tip. */
+function coneRings(at, size, tip, cut) {
+  const j = NS[size];
+  const rTip = (j.narrow / 2) * 0.8;
+  return [
+    at(-1, j.wide / 2 - 0.1),
+    at(0, j.wide / 2 - 0.03),
+    at(j.length, j.narrow / 2 - 0.03),
+    at(j.length + 0.9, rTip + 0.45),
+    at(j.length + 1.8, rTip),
+    at(j.length + tip * 0.55, rTip),
+    at(j.length + tip, rTip, { cut }),
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/*  Vessel profiles                                                    */
+/* ------------------------------------------------------------------ */
+
+const arc = (cx, cy, r, a0, a1, n) =>
+  Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+
+/** Outer silhouette from the bottom centre up to the start of the joint. */
+function bodyProfile(d) {
+  const R = d.od / 2;
+  if (d.shape === 'sphere') {
+    const n = d.neck / 2;
+    const f = d.fillet;
+    const cy = R + Math.sqrt((R + f) ** 2 - (n + f) ** 2);
+    const a = Math.atan2(cy - R, n + f);
+    return [...arc(0, R, R, -Math.PI / 2, a, 44), ...arc(n + f, cy, f, Math.PI + a, Math.PI, 10).slice(1)];
+  }
+  if (d.shape === 'cylinder') {
+    return [[0, 0], [R - 7, 0], ...arc(R - 6, 6, 6, -Math.PI / 2, 0, 8), ...[16, 13, 11, 9, 7, 5].map((k) => [R, d.height - k]), [R + 0.7, d.height - 2.2]];
+  }
+  // Conical flask: solve the wall angle that meets the neck where the joint needs it.
+  const n = d.neck / 2;
+  const rho = 7;
+  const f = 11;
+  const top = neckTop(d) - 2;
+  let lo = 0.05;
+  let hi = 0.9;
+  for (let i = 0; i < 50; i++) {
+    const a = (lo + hi) / 2;
+    const x0 = R - rho + rho * Math.cos(a);
+    const y0 = rho + rho * Math.sin(a);
+    const x1 = n + f - f * Math.cos(a);
+    const y1 = top - f * Math.sin(a);
+    if ((x0 - x1) / (y1 - y0) > Math.tan(a)) lo = a;
+    else hi = a;
+  }
+  return [[0, 0.6], [R - rho - 6, 0.4], [R - rho, 0], ...arc(R - rho, rho, rho, -Math.PI / 2, lo, 10).slice(1),
+    ...arc(n + f, top, f, Math.PI + lo, Math.PI, 8)];
+}
+
+const neckTop = (d) => d.height - RIM_ABOVE_PORT - NS[d.joint].length - 7;
+
+/** Offset a profile inwards by the wall thickness. */
+function offsetProfile(profile, wall) {
+  return profile.map(([r, y], i) => {
+    const p = profile[Math.max(0, i - 1)];
+    const q = profile[Math.min(profile.length - 1, i + 1)];
+    const dr = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const l = Math.hypot(dr, dy) || 1;
+    return i === 0 ? [0, y + wall] : [Math.max(0, r - (dy / l) * wall), y + (dr / l) * wall];
+  });
+}
+
+const vesselCache = new Map();
+/** Profiles and volume table of a vessel, all in millimetres. */
+export function vesselModel(itemId) {
+  if (vesselCache.has(itemId)) return vesselCache.get(itemId);
+  const d = DIMS[itemId];
+  const outer = bodyProfile(d);
+  const inner = offsetProfile(outer, d.wall);
+  if (d.joint) {
+    const j = NS[d.joint];
+    const n = d.neck / 2;
+    const port = d.height - RIM_ABOVE_PORT;
+    const y0 = neckTop(d);
+    const y1 = port - j.length;
+    const rb = j.narrow / 2 + j.wall;
+    outer.push([n, y0 + 2.6], [n - 0.4, y0 + 3.6], [n - 1.2, y0 + 4.3], [rb + 0.5, y0 + 5.2], [rb, y0 + 6]);
+    inner.push([n - d.wall, y0 - 1], [j.narrow / 2, y1]);
+  }
+  // Cumulative volume of the bore, frustum by frustum (1000 mm3 = 1 mL).
+  const table = [{ y: inner[0][1], mL: 0 }];
+  for (let i = 1; i < inner.length; i++) {
+    const [r0, a] = inner[i - 1];
+    const [r1, b] = inner[i];
+    if (b <= a) continue;
+    const steps = Math.max(1, Math.ceil((b - a) / 0.5));
+    for (let k = 1; k <= steps; k++) {
+      const u = r0 + ((r1 - r0) * (k - 1)) / steps;
+      const v = r0 + ((r1 - r0) * k) / steps;
+      const dv = ((Math.PI * (b - a)) / steps / 3) * (u * u + u * v + v * v);
+      table.push({ y: a + ((b - a) * k) / steps, mL: table[table.length - 1].mL + dv / 1000 });
+    }
+  }
+  const model = {
+    dims: d,
+    outer,
+    inner,
+    brimVolume: table[table.length - 1].mL,
+    levelFor(mL) {
+      let i = 1;
+      while (i < table.length - 1 && table[i].mL < mL) i++;
+      const a = table[i - 1];
+      const b = table[i];
+      const t = b.mL > a.mL ? (mL - a.mL) / (b.mL - a.mL) : 0;
+      return a.y + (b.y - a.y) * Math.min(1, Math.max(0, t));
+    },
+  };
+  vesselCache.set(itemId, model);
+  return model;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Printed markings                                                   */
+/* ------------------------------------------------------------------ */
+
+const INK = '#eef2f4';
+const INK_ON_FROST = '#24333d'; // white print would vanish on a ground zone
+const FONT = 'Arial, Helvetica, sans-serif';
+const PRINT_RES = 16; // canvas pixels per millimetre
+const printCache = new Map();
+
+/** Canvas print, w x h mm. draw(ctx, logo) works in mm with (0, 0) in the centre. */
+function printMaterial(key, w, h, draw) {
+  if (printCache.has(key)) return printCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * PRINT_RES);
+  c.height = Math.round(h * PRINT_RES);
+  const ctx = c.getContext('2d');
+  ctx.setTransform(PRINT_RES, 0, 0, PRINT_RES, c.width / 2, c.height / 2);
+  ctx.fillStyle = INK;
+  ctx.strokeStyle = INK;
+  ctx.textBaseline = 'middle';
+  const tex = new THREE.CanvasTexture(c);
+  tex.name = `print-${key}`;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const logo = (brand, x, y, bw, bh, color = INK) => {
+    loadLogoInk(brand, color).then((ink) => {
+      if (!ink) return;
+      const k = Math.min(bw / ink.width, bh / ink.height);
+      ctx.drawImage(ink, x - (ink.width * k) / 2, y - (ink.height * k) / 2, ink.width * k, ink.height * k);
+      tex.needsUpdate = true;
+    });
+  };
+  draw(ctx, logo);
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    roughness: 0.7,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  mat.name = `print-${key}`;
+  printCache.set(key, mat);
+  return mat;
+}
+
+/** Curved patch: surf(u, v) returns the point (mm) under print coordinate u right, v up. */
+function patchGeometry(w, h, surf, nu = 28, nv = 28) {
+  const g = new THREE.PlaneGeometry(1, 1, nu, nv);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = surf(p.getX(i) * w, p.getY(i) * h);
+    p.setXYZ(i, x * MM, y * MM, z * MM);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+function addPrint(group, key, w, h, surf, draw) {
+  const mesh = addMesh(group, cached(`print:${key}`, () => patchGeometry(w, h, surf)), printMaterial(key, w, h, draw), ORDER.print);
+  mesh.name = `print-${key}`;
+  mesh.raycast = () => {};
   return mesh;
 }
+
+const LIFT = 0.12; // mm the print sits above the glass
+
+/** Print surface that follows a turned profile, centred on the front (+Z) at height y0. */
+function profileSurface(profile, y0) {
+  const pts = [];
+  let s = 0;
+  profile.forEach(([r, y], i) => {
+    if (i) s += Math.hypot(r - profile[i - 1][0], y - profile[i - 1][1]);
+    pts.push({ r, y, s });
+  });
+  const lerpBy = (k, v) => {
+    let i = 1;
+    while (i < pts.length - 1 && pts[i][k] < v) i++;
+    const a = pts[i - 1];
+    const b = pts[i];
+    const t = (v - a[k]) / (b[k] - a[k] || 1);
+    return { r: a.r + (b.r - a.r) * t, y: a.y + (b.y - a.y) * t, s: a.s + (b.s - a.s) * t };
+  };
+  const mid = lerpBy('y', y0).s;
+  return {
+    /** Print coordinate (canvas y, downwards) of a real height on the glass. */
+    yOf: (y) => mid - lerpBy('y', y).s,
+    at: (u, v) => {
+      const p = lerpBy('s', mid + v);
+      const phi = u / p.r;
+      return [Math.sin(phi) * (p.r + LIFT), p.y, Math.cos(phi) * (p.r + LIFT)];
+    },
+  };
+}
+
+const tubeSurface = (r, y0) => (u, v) => [Math.sin(u / r) * (r + LIFT), y0 + v, Math.cos(u / r) * (r + LIFT)];
+
+function text(ctx, str, x, y, size, { align = 'center', weight = '' } = {}) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.textAlign = align;
+  ctx.fillText(str, x, y);
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+/** Capacity, logo and writing patch in one row on the equator, as on the SIMAX flask. */
+function printRoundFlask(group, def, model) {
+  const D = model.dims.od;
+  const R = D / 2;
+  const arcAt = (f) => R * Math.asin(2 * f); // projected offset (share of the width) to arc length
+  const surf = profileSurface(model.outer, R * 0.94);
+  addPrint(group, `${def.id}:row`, D * 0.98, 24, surf.at, (ctx, logo) => {
+    const x0 = arcAt(-0.291);
+    const x1 = arcAt(-0.037);
+    let size = 9;
+    ctx.font = `${size}px ${FONT}`;
+    size *= (x1 - x0) / ctx.measureText(`${def.capacity} ml`).width;
+    text(ctx, `${def.capacity} ml`, (x0 + x1) / 2, 0, size);
+    const lw = arcAt(0.184) - arcAt(0.01);
+    logo(def.brand, (arcAt(0.184) + arcAt(0.01)) / 2, 0, lw, lw);
+    const pw = arcAt(0.38) - arcAt(0.234);
+    ctx.globalAlpha = 0.86;
+    roundRect(ctx, arcAt(0.234), -D * 0.066, pw, D * 0.13, 1.2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+  const n = model.dims.neck / 2;
+  addPrint(group, `${def.id}:ns`, 24, 5, tubeSurface(n, neckTop(model.dims) - 5), (ctx) => {
+    text(ctx, model.dims.joint, 0, 0, 3.6);
+  });
+}
+
+/** Brand block on the left, volume scale on the right, as on the PYREX flasks. */
+function printScaleVessel(group, def, model) {
+  const d = model.dims;
+  const k = d.od / 85;
+  const marks = d.marks.map((mL) => ({ mL, y: model.levelFor(mL) }));
+  const y0 = d.height * 0.34;
+  const h = d.height * 0.6;
+  const w = d.od * 0.92;
+  const surf = profileSurface(model.outer, y0);
+  addPrint(group, `${def.id}:scale`, w, h, surf.at, (ctx, logo) => {
+    // a cone narrows upwards, so its block sits lower and closer to the middle
+    const cone = !!d.joint;
+    const lx = (cone ? -11.5 : -14.5) * k;
+    const by = d.height * (cone ? 0.385 : 0.425);
+    logo(def.brand, lx, surf.yOf(by), (cone ? 14 : 17) * k, 9 * k);
+    text(ctx, `${def.capacity} ml`, lx, surf.yOf(by - d.height * 0.065), 4.6 * k);
+    const patchTop = surf.yOf(by - d.height * 0.1);
+    ctx.globalAlpha = 0.86;
+    roundRect(ctx, lx - 8.5 * k, patchTop, 17 * k, 8.6 * k, 1.1 * k);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    text(ctx, d.joint || 'BORO 3.3', lx, patchTop + 11 * k, 2.7 * k);
+    ctx.lineWidth = 0.28 * k;
+    roundRect(ctx, lx - 8.5 * k, patchTop + 13.2 * k, 17 * k, 4 * k, 1 * k);
+    ctx.stroke();
+    text(ctx, `LOT CW-${def.capacity}`, lx, patchTop + 15.3 * k, 2.3 * k);
+    // scale
+    const sx = 1.5 * k;
+    const top = surf.yOf(marks[marks.length - 1].y);
+    const bottom = surf.yOf(marks[0].y);
+    ctx.lineWidth = 0.5 * k;
+    ctx.beginPath();
+    ctx.moveTo(sx, top);
+    ctx.lineTo(sx, bottom);
+    for (const m of marks) {
+      ctx.moveTo(sx - 0.25 * k, surf.yOf(m.y));
+      ctx.lineTo(sx + 6.5 * k, surf.yOf(m.y));
+    }
+    ctx.stroke();
+    for (const m of marks) text(ctx, String(m.mL), sx + 7.5 * k, surf.yOf(m.y), 4.3 * k, { align: 'left' });
+    text(ctx, 'APPROX', sx + 1 * k, bottom - 1.6 * k, 1.6 * k, { align: 'left' });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Liquids and bubbles                                                */
+/* ------------------------------------------------------------------ */
+
+function makeLiquidMesh(group) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0x9fd8ff,
+    transparent: true,
+    opacity: 0.35,
+    roughness: 0.12,
+    metalness: 0,
+    clearcoat: 0.6,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  mesh.renderOrder = ORDER.liquid;
+  mesh.visible = false;
+  group.add(mesh);
+  return mesh;
+}
+
+function makeBubbles(group, region, count = 12) {
+  const bgroup = new THREE.Group();
+  const geo = cached('bubble', () => new THREE.SphereGeometry(1, 8, 6));
+  const spheres = [];
+  for (let i = 0; i < count; i++) {
+    const m = new THREE.Mesh(geo, MATERIALS.bubble);
+    m.userData.seed = Math.random();
+    m.userData.phase = Math.random();
+    m.userData.speed = 0.35 + Math.random() * 0.45;
+    m.userData.r = 0.004 + Math.random() * 0.007;
+    m.userData.ox = (Math.random() - 0.5) * 2;
+    m.userData.oz = (Math.random() - 0.5) * 2;
+    m.scale.setScalar(0.01);
+    m.raycast = () => {}; // decorative bubbles must never intercept bench clicks
+    bgroup.add(m);
+    spheres.push(m);
+  }
+  bgroup.visible = false;
+  group.add(bgroup);
+  return { group: bgroup, region, spheres };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Glass builders                                                     */
+/* ------------------------------------------------------------------ */
+
+function buildVessel(def) {
+  const group = new THREE.Group();
+  const model = vesselModel(def.id);
+  const d = model.dims;
+  const portY = d.height - RIM_ABOVE_PORT;
+  const at = (s, r) => ({ x: 0, y: portY - s, r, tx: 0, ty: 1 });
+  let ports = [];
+  if (d.joint) {
+    addGlass(group, `${def.id}:glass`, () => {
+      const s = socketRings(at, d.joint);
+      return [...turned(model.outer), ...s.outer, ...s.bore, ...turned(model.inner).reverse()];
+    });
+    addFrost(group, `${def.id}:frost`, () => socketRings(at, d.joint).frost);
+    ports = [makePort('socket', 'socket', d.joint, 0, portY, UP)];
+  } else {
+    const geo = cached(`${def.id}:glass`, () => {
+      const r = d.od / 2;
+      const rim = [[r + 1.7, d.height - 0.9], [r + 1.6, d.height - 0.2], [r + 0.8, d.height], [r - 0.6, d.height - 1.2], [r - d.wall, d.height - 5]];
+      return addSpout(ringGeometry([...turned(model.outer), ...turned(rim), ...turned(model.inner.slice(0, -2)).reverse()], 96), d);
+    });
+    addMesh(group, geo, MATERIALS.glass, ORDER.glass);
+  }
+  if (d.shape === 'sphere') printRoundFlask(group, def, model);
+  else printScaleVessel(group, def, model);
+  const liquid = makeLiquidMesh(group);
+  const bubbles = d.joint
+    ? makeBubbles(group, { y0: (d.wall + 3) * MM, y1: d.height * 0.4 * MM, radius: d.od * 0.33 * MM }, def.role === 'receiver' ? 8 : 12)
+    : null;
+  return { group, ports, liquid, liquidSpec: { model }, bubbles };
+}
+
+/** Pull the beaker rim out into a pour spout on the left side. */
+function addSpout(geo, d) {
+  const p = geo.attributes.position;
+  const n = geo.attributes.normal;
+  const pull = (x, y, z) => {
+    const rise = Math.max(0, (y - (d.height - 13)) / 13);
+    const off = Math.atan2(z, -x) / 0.34;
+    return 6.5 * rise * rise * Math.exp(-off * off);
+  };
+  const e = 0.01;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i) / MM, p.getY(i) / MM, p.getZ(i) / MM];
+    const at = pull(x, y, z);
+    if (at < 0.005) continue;
+    // bend the normal with the surface: n + grad(pull) * nx / (1 - dpull/dx)
+    const gx = (pull(x + e, y, z) - pull(x - e, y, z)) / (2 * e);
+    const gy = (pull(x, y + e, z) - pull(x, y - e, z)) / (2 * e);
+    const gz = (pull(x, y, z + e) - pull(x, y, z - e)) / (2 * e);
+    const k = n.getX(i) / Math.max(0.2, 1 - gx);
+    v.set(n.getX(i) + gx * k, n.getY(i) + gy * k, n.getZ(i) + gz * k).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+    p.setX(i, (x - at) * MM);
+  }
+  return geo;
+}
+
+function buildStillHead(def) {
+  const d = DIMS.stillHead;
+  const big = NS['NS 29/32'];
+  const small = NS['NS 14/23'];
+  const group = new THREE.Group();
+  const rb = d.body / 2;
+  const portY = d.height - RIM_ABOVE_PORT;
+  const top = (s, r) => ({ x: 0, y: portY - s, r, tx: 0, ty: 1 });
+  const bottom = (s, r) => ({ x: 0, y: big.length - s, r, tx: 0, ty: 1 });
+  // Side arm: centre line measured on the photo, ending at the ARM slope.
+  const side = { x: 43.4, y: big.length + 29.8 };
+  const arm = onAxis(side.x, side.y, -ARM);
+  const armR = d.arm / 2;
+
+  addGlass(group, 'stillHead:body', () => {
+    const s = socketRings(top, 'NS 14/23');
+    const y0 = big.length;
+    const outer = [
+      [big.narrow / 2 - 0.7, 0], [big.narrow / 2 - 0.03, 0.7], [big.wide / 2 - 0.03, y0], [big.wide / 2 - 0.3, y0 + 1.5],
+      [12.6, y0 + 4.2], [9.8, y0 + 7.2], [8.3, y0 + 10], [rb, y0 + 13.5], [rb, portY - small.length - 5],
+    ];
+    const inner = [
+      [big.narrow / 2 - 1.8, 0], [big.wide / 2 - 1.9, y0 - 1], [11.2, y0 + 4], [8.5, y0 + 7.4], [rb - 1.1, y0 + 12.5], [rb - 1.1, portY - small.length - 5],
+    ];
+    return [...turned(outer), ...s.outer, ...s.bore, ...turned(inner).reverse(), ...turned([outer[0]])];
+  });
+  addGlass(group, 'stillHead:arm', () => {
+    const dir = (x0, y0, x1, y1) => ({ tx: (x1 - x0) / Math.hypot(x1 - x0, y1 - y0), ty: (y1 - y0) / Math.hypot(x1 - x0, y1 - y0) });
+    const bend = [[9.9, 61.9, 8.0], [13.8, 63.2, 6.9], [17.8, 64.6, armR], [21.5, 65.5, armR], [24.8, 65.7, armR], [28.5, 65.2, armR], [33, side.y + (side.x - 33) * Math.tan(ARM), armR]];
+    const outer = [{ x: 0, y: 61.4, r: 9.4, tx: 1, ty: 0, onBody: rb }];
+    bend.forEach(([x, y, r], i) => {
+      const p = bend[Math.max(0, i - 1)];
+      const q = bend[Math.min(bend.length - 1, i + 1)];
+      outer.push({ x, y, r, ...(i === bend.length - 1 ? { tx: Math.cos(ARM), ty: -Math.sin(ARM) } : dir(p[0], p[1], q[0], q[1])) });
+    });
+    outer.push(arm(-3.5, armR), ...coneRings(arm, 'NS 14/23', 10, -0.62));
+    return shell(outer, 1.1);
+  });
+  addFrost(group, 'stillHead:frost-top', () => socketRings(top, 'NS 14/23').frost);
+  addFrost(group, 'stillHead:frost-bottom', () => coneFrost(bottom, 'NS 29/32'));
+  addFrost(group, 'stillHead:frost-side', () => coneFrost(arm, 'NS 14/23'));
+
+  addPrint(group, 'stillHead:top', 13, 4, tubeSurface(small.wide / 2 + small.wall + 0.1, portY - 11), (ctx) => {
+    ctx.fillStyle = INK_ON_FROST;
+    text(ctx, '14/23', 0, 0, 3.2);
+  });
+  addPrint(group, 'stillHead:brand', 13, 13, tubeSurface(rb, big.length + 19), (ctx, logo) => {
+    logo(def.brand, 0, -3, 9.5, 6);
+    text(ctx, '29/32', 0, 3.4, 3);
+  });
+  const ports = [
+    makePort('cone-bottom', 'cone', 'NS 29/32', 0, big.length, DOWN),
+    makePort('socket-top', 'socket', 'NS 14/23', 0, portY, UP),
+    makePort('cone-side', 'cone', 'NS 14/23', side.x, side.y, -ARM),
+  ];
+  return { group, ports };
+}
+
+function buildCondenser(def) {
+  const d = DIMS.liebigCondenser;
+  const group = new THREE.Group();
+  const half = d.jacket / 2;
+  const R = d.jacketOd / 2;
+  const rt = d.tube / 2;
+  const inlet = -half - d.inlet + RIM_ABOVE_PORT;
+  const outlet = half + d.outlet;
+  const line = onAxis(0, 0, 0);
+  const sock = (s, r) => line(inlet + s, r);
+  const cone = (s, r, extra) => line(outlet + s, r, extra);
+
+  addGlass(group, 'condenser:tube', () => {
+    const s = socketRings(sock, 'NS 14/23');
+    const outer = [
+      ...s.outer.slice().reverse(), sock(27, 7.1), sock(32, rt), line(-half, rt), line(half - 1, rt), line(half + 1.5, 7.3), line(half + 5, 6.5),
+      line(half + 10, 5.9), line(half + 16, 6.3), line(half + 20, 7.0), ...coneRings(cone, 'NS 14/23', d.tip, -0.7),
+    ];
+    const bore = [];
+    for (const p of outer.slice(s.outer.length)) bore.push({ ...p, r: p.r - 1.1 });
+    return [...outer, ...bore.reverse(), ...s.bore.slice().reverse(), outer[0]];
+  });
+  addGlass(group, 'condenser:jacket', () => {
+    const end = (sign) => [
+      line(sign * half, rt + 0.6), line(sign * (half - 0.8), 8.6), line(sign * (half - 2.6), 10.1), line(sign * (half - 5), 10.9),
+      line(sign * (half - 8), 11.1), line(sign * (half - 11), 10.9), line(sign * (half - 14.5), 10.2), line(sign * (half - 17), R),
+    ];
+    return shell([...end(-1), ...end(1).reverse()], 1.1);
+  });
+  for (const [i, x] of [-(half - 8), half - 8].entries()) {
+    addGlass(group, `condenser:hose${i}`, () => {
+      const up = onAxis(x, 0, UP);
+      const rings = [up(0, 5.2, { onBody: 11 }), up(12.6, 4.1), up(15, 3.5), up(23, 3.4)];
+      for (let k = 0; k < 4; k++) rings.push(up(23.6 + k * 3.4, 4.75), up(26.2 + k * 3.4, 3.75));
+      rings.push(up(37.2, 3.2));
+      return shell(rings, 1);
+    }, 32);
+  }
+  addFrost(group, 'condenser:frost-in', () => socketRings(sock, 'NS 14/23').frost);
+  addFrost(group, 'condenser:frost-out', () => coneFrost(cone, 'NS 14/23'));
+
+  // Print reads along the tube on its front.
+  const along = (r, x0) => (u, v) => [x0 + u, Math.sin(v / r) * (r + LIFT), Math.cos(v / r) * (r + LIFT)];
+  addPrint(group, 'condenser:brand', 62, 11, along(R, 0), (ctx, logo) => {
+    logo(def.brand, -14, 0, 26, 8);
+    text(ctx, '200 mm', 14, 0, 4.4);
+  });
+  addPrint(group, 'condenser:ns', 12, 3.4, along(6.4, half + 12), (ctx) => text(ctx, 'NS 14/23', 0, 0, 2.5));
+  const ports = [
+    makePort('socket-in', 'socket', 'NS 14/23', inlet, 0, Math.PI),
+    makePort('cone-out', 'cone', 'NS 14/23', outlet, 0, 0),
+  ];
+  return { group, ports };
+}
+
+/** Receiving adapter (alonž): tilted socket, bulb and bend, straight stem, NS 14/23 cone. */
+function buildAdapter(def) {
+  const d = DIMS.receivingAdapter;
+  const j = NS['NS 14/23'];
+  const group = new THREE.Group();
+  const coneY = 8 + j.length;
+  const port = { x: -d.reach, y: d.height - 0.5 };
+  const sock = onAxis(port.x, port.y, -ARM);
+  const stem = onAxis(0, coneY, DOWN);
+  const rs = d.tube / 2;
+
+  addGlass(group, 'adapter:glass', () => {
+    const s = socketRings(sock, 'NS 14/23');
+    const start = sock(j.length + 1, 7.3);
+    const R = (0 - start.x) / (1 - Math.sin(ARM));
+    const outer = s.outer.slice().reverse();
+    const n = 18;
+    for (let i = 1; i <= n; i++) {
+      const h = -ARM - ((Math.PI / 2 - ARM) * i) / n;
+      const t = i / n;
+      const r = t < 0.22 ? 7.3 + 1.9 * Math.sin((t / 0.22) * (Math.PI / 2)) : rs + (9.2 - rs) * Math.pow(Math.cos(((t - 0.22) / 0.78) * (Math.PI / 2)), 1.25);
+      outer.push({ x: start.x + R * (-Math.sin(h) - Math.sin(ARM)), y: start.y - R * (Math.cos(ARM) - Math.cos(h)), r, tx: Math.cos(h), ty: Math.sin(h) });
+    }
+    outer.push(stem(-12, rs), stem(-8, rs + 0.9), stem(-4, 5.6), stem(-2, 6.8), ...coneRings(stem, 'NS 14/23', 8, -0.9));
+    const bore = outer.slice(s.outer.length).map((p) => ({ ...p, r: p.r - 0.9 }));
+    return [...outer, ...bore.reverse(), ...s.bore.slice().reverse(), outer[0]];
+  });
+  addGlass(group, 'adapter:nipple', () => {
+    const out = onAxis(0, coneY + 25, 0);
+    const rings = [out(0, 2.1, { onBody: rs }), out(5, 1.9), out(8, 1.8)];
+    for (let k = 0; k < 3; k++) rings.push(out(8.4 + k * 2.6, 2.6), out(10.6 + k * 2.6, 2));
+    return shell(rings, 0.7);
+  }, 28);
+  addFrost(group, 'adapter:frost-in', () => socketRings(sock, 'NS 14/23').frost);
+  addFrost(group, 'adapter:frost-out', () => coneFrost(stem, 'NS 14/23'));
+  const mid = sock(12, 0);
+  const rp = 7.9;
+  addPrint(group, 'adapter:brand', 14, 7, (u, v) => {
+    const y = Math.sin(v / rp) * (rp + LIFT);
+    return [mid.x + mid.tx * u - mid.ty * y, mid.y + mid.ty * u + mid.tx * y, Math.cos(v / rp) * (rp + LIFT)];
+  }, (ctx, logo) => {
+    ctx.fillStyle = INK_ON_FROST;
+    logo(def.brand, 0, -1.6, 12, 3, INK_ON_FROST);
+    text(ctx, '14/23', 0, 1.9, 2.5);
+  });
+  const ports = [
+    makePort('socket-in', 'socket', 'NS 14/23', port.x, port.y, Math.PI - ARM),
+    makePort('cone-out', 'cone', 'NS 14/23', 0, coneY, DOWN),
+  ];
+  return { group, ports };
+}
+
+function buildColumn(def) {
+  const d = DIMS.vigreuxColumn;
+  const j = NS['NS 29/32'];
+  const group = new THREE.Group();
+  const r = d.tube / 2;
+  const base = j.length;
+  const portY = base + d.length + j.length;
+  const top = (s, rr) => ({ x: 0, y: portY - s, r: rr, tx: 0, ty: 1 });
+  const bottom = (s, rr) => ({ x: 0, y: base - s, r: rr, tx: 0, ty: 1 });
+  addGlass(group, 'column:glass', () => {
+    const s = socketRings(top, 'NS 29/32');
+    const outer = [[j.narrow / 2 - 0.7, 0], [j.narrow / 2 - 0.03, 0.7], [j.wide / 2 - 0.03, base], [j.wide / 2 - 0.4, base + 2], [r + 0.8, base + 5], [r, base + 9], [r, portY - j.length - 10], [r + 1, portY - j.length - 6], [j.narrow / 2 + j.wall - 0.3, portY - j.length - 2]];
+    const inner = [[j.narrow / 2 - 1.8, 0], [j.wide / 2 - 1.9, base], [r - 1.3, base + 8], [r - 1.3, portY - j.length - 9]];
+    return [...turned(outer), ...s.outer, ...s.bore, ...turned(inner).reverse(), ...turned([outer[0]])];
+  });
+  // Vigreux indentations: rings of glass points sloping down into the vapour path.
+  const spikes = cached('column:spikes', () => {
+    const parts = [];
+    for (let i = 0; i < 13; i++) {
+      for (let k = 0; k < 3; k++) {
+        const g = new THREE.ConeGeometry(2.3 * MM, 11 * MM, 12, 1, true);
+        g.rotateZ(Math.PI / 2 + 0.5);
+        g.translate(-(r - 6) * MM, -2.6 * MM, 0);
+        g.rotateY((k * 2 * Math.PI) / 3 + i * 1.05);
+        g.translate(0, (base + 20 + i * 13.2) * MM, 0);
+        parts.push(g);
+      }
+    }
+    return mergeGeometries(parts);
+  });
+  addMesh(group, spikes, MATERIALS.glass, ORDER.glass);
+  addFrost(group, 'column:frost-top', () => socketRings(top, 'NS 29/32').frost);
+  addFrost(group, 'column:frost-bottom', () => coneFrost(bottom, 'NS 29/32'));
+  // printed on the plain length above the last row of points
+  addPrint(group, 'column:brand', 20, 9, tubeSurface(r, base + 186), (ctx, logo) => {
+    logo(def.brand, 0, -1.9, 12.5, 4);
+    text(ctx, '29/32', 0, 2.4, 3);
+  });
+  return { group, ports: [makePort('cone-bottom', 'cone', 'NS 29/32', 0, base, DOWN), makePort('socket-top', 'socket', 'NS 29/32', 0, portY, UP)] };
+}
+
+function buildStopper() {
+  const j = NS['NS 29/32'];
+  const group = new THREE.Group();
+  const base = j.length;
+  const bottom = (s, r) => ({ x: 0, y: base - s, r, tx: 0, ty: 1 });
+  addGlass(group, 'stopper:glass', () => turned([
+    [0, 0.6], [j.narrow / 2 - 1, 0], [j.narrow / 2 - 0.03, 0.8], [j.wide / 2 - 0.03, base], [j.wide / 2 - 1.6, base + 1.5], [12, base + 5], [12.5, base + 7],
+    [18.5, base + 8.5], [19.2, base + 10], [19.2, base + 18], [18, base + 20], [0, base + 20.6],
+  ]));
+  addFrost(group, 'stopper:frost', () => coneFrost(bottom, 'NS 29/32'));
+  addPrint(group, 'stopper:ns', 18, 5, tubeSurface(19.2, base + 14), (ctx) => text(ctx, 'NS 29/32', 0, 0, 3.6));
+  return { group, ports: [makePort('cone', 'cone', 'NS 29/32', 0, base, DOWN)] };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Hardware                                                           */
+/* ------------------------------------------------------------------ */
 
 function tubeBetween(p1, p2, radius, mat, radial = 20) {
   const dir = new THREE.Vector3().subVectors(p2, p1);
@@ -150,507 +885,118 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0) {
   return m;
 }
 
-function makePort(id, type, size, x, y, z, dx, dy, dz) {
-  return {
-    id,
-    type,
-    size,
-    localPos: new THREE.Vector3(x, y, z),
-    localDir: new THREE.Vector3(dx, dy, dz).normalize(),
-  };
-}
-
-/** Frosted ground-glass collar + lip ring at the given port. */
-function addCollar(group, p) {
-  const joint = JOINTS[p.size];
-  const h = p.size === 'NS 29/32' ? 0.075 : 0.062;
-  const rPort = p.type === 'socket' ? joint.radius * 1.04 : joint.cone;
-  const rBack = joint.radius;
-  const geo = new THREE.CylinderGeometry(rPort, rBack, h, 28, 1, true);
-  const collar = new THREE.Mesh(geo, MATERIALS.frost);
-  const dir = p.localDir.clone();
-  collar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  collar.position.copy(p.localPos).addScaledVector(dir, -h / 2);
-  group.add(collar);
-
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(rPort * 1.03, 0.0065, 8, 28), MATERIALS.frost);
-  lip.position.copy(p.localPos);
-  lip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-  group.add(lip);
-}
-
-function makeLiquidMesh(group) {
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: 0x9fd8ff,
-    transparent: true,
-    opacity: 0.35,
-    roughness: 0.12,
-    metalness: 0,
-    clearcoat: 0.6,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-  mesh.renderOrder = 1;
-  mesh.visible = false;
+function nameplate(group, name, w, x, y, z) {
+  const map = getBadge(name);
+  if (!map) return null;
+  const mat = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.5, metalness: 0.2 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.6), mat);
+  mesh.position.set(x, y, z);
   group.add(mesh);
   return mesh;
 }
 
-function makeBubbles(group, region, count = 12) {
-  const bgroup = new THREE.Group();
-  const geo = new THREE.SphereGeometry(1, 8, 6);
-  const spheres = [];
-  for (let i = 0; i < count; i++) {
-    const m = new THREE.Mesh(geo, MATERIALS.bubble);
-    m.userData.seed = Math.random();
-    m.userData.phase = Math.random();
-    m.userData.speed = 0.35 + Math.random() * 0.45;
-    m.userData.r = 0.012 + Math.random() * 0.012;
-    m.userData.ox = (Math.random() - 0.5) * 2;
-    m.userData.oz = (Math.random() - 0.5) * 2;
-    m.visible = false;
-    m.scale.setScalar(0.01);
-    m.raycast = () => {}; // decorative bubbles must never intercept bench clicks
-    bgroup.add(m);
-    spheres.push(m);
-  }
-  group.add(bgroup);
-  return { group: bgroup, region, spheres };
-}
-
-/* ------------------------------------------------------------------ */
-/*  Brand logo application                                            */
-/* ------------------------------------------------------------------ */
-
-/** Apply a texture as a curved decal wrapped onto a cylindrical surface.
- *  The decal is a short arc of a cylinder whose radius matches the glass
- *  body at the decal height, so it sits flush against the glass with no
- *  floating or clipping. depthWrite: false + polygonOffset keep it clean
- *  over the transparent glass body; renderOrder places it above the glass.
- *  opts: { radius, height, size, y, name, phiLength, phiStart, rotation }
- */
-function wrapDecal(group, texture, opts = {}) {
-  const tex = texture.clone();
-  const r = opts.radius || 0.16;
-  const size = opts.size || 0.14;
-  const h = opts.height || size;
-  const y = opts.y ?? 0;
-  const arcWidth = opts.arcWidth ?? (size * (opts.ratio || 0.55));
-  const phiLength = opts.phiLength ?? arcWidth / Math.max(r, 0.001);
-  const phiStart = opts.phiStart ?? (Math.PI / 2 - phiLength / 2); // centered on +Z
-
-  const geo = new THREE.CylinderGeometry(r, r, h, 24, 1, false, phiStart, phiLength);
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    transparent: true,
-    opacity: 1,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    roughness: 0.45,
-    metalness: 0.05,
-  });
-  mat.name = `wrap-${opts.name || 'decal'}`;
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, y, 0);
-  if (opts.rotation) mesh.rotation.set(opts.rotation.x, opts.rotation.y, opts.rotation.z);
-  mesh.renderOrder = 2;
-  mesh.polygonOffset = true;
-  mesh.polygonOffsetFactor = -1;
-  mesh.polygonOffsetUnits = -1;
-  group.add(mesh);
-  return mesh;
-}
-
-/** Apply a brand logo as a wrapped decal on the glass body. */
-function applyBrandLogo(group, brand, opts = {}) {
-  const logo = getBrandLogo(brand);
-  if (!logo) return;
-  wrapDecal(group, logo, {
-    radius: opts.radius ?? 0.16,
-    size: opts.size || 0.14,
-    y: opts.y ?? 0.3,
-    name: `enamel-${brand}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
-}
-
-/** Apply a badge (borosilicate, graduation, temperature) as a wrapped decal. */
-function applyBadge(group, name, opts = {}) {
-  const badge = getBadge(name);
-  if (!badge) return;
-  wrapDecal(group, badge, {
-    radius: opts.radius ?? 0.14,
-    size: opts.size || 0.10,
-    y: opts.y ?? 0.1,
-    name: `badge-${name}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
-}
-
-/** Apply a brand logo to a glass group's children (kept for compatibility). */
-function applyBrandingToGroup(group, brand) {
-  applyBrandLogo(group, brand);
-}
-
-/** Apply a text decal (volume marking, micro-text) painted on a canvas
- *  and wrapped onto the glass body. opts: { text, radius, y, size, phiLength } */
-function applyTextDecal(group, text, opts = {}) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = 'transparent';
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = 'bold 20px Consolas, "Courier New", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 48);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.name = `text-${text}`;
-  wrapDecal(group, tex, {
-    radius: opts.radius ?? 0.16,
-    size: opts.size || 0.12,
-    y: opts.y ?? 0.05,
-    name: `text-${text}`,
-    phiLength: opts.phiLength,
-    phiStart: opts.phiStart,
-    rotation: opts.rotation,
-  });
-}
-
-/* ------------------------------------------------------------------ */
-/*  Builders                                                          */
-/* ------------------------------------------------------------------ */
-
-function brandMaterial(brand) {
-  // brand is a string like 'Kimble', 'Schott', 'Corning', 'Pyrex', 'Simax', 'Sigma', or null/undefined
-  switch (brand) {
-    case 'Kimble': return MATERIALS.kimbleGlass;
-    case 'Schott': return MATERIALS.schottGlass;
-    case 'Corning': return MATERIALS.corningGlass;
-    case 'Pyrex': return MATERIALS.pyrexGlass;
-    case 'Simax': return MATERIALS.schottGlass;  // Simax uses similar glass to Schott
-    case 'Sigma': return MATERIALS.kimbleGlass;  // Sigma reagents use Kimble-style glass
-    default: return MATERIALS.glass;
-  }
-}
-
-function buildRbFlask(def) {
-  const s = def.scale || 1;
-  const group = new THREE.Group();
-  const profile = [
-    [0.001, 0], [0.07, 0.005], [0.13, 0.03], [0.185, 0.09], [0.21, 0.17],
-    [0.21, 0.25], [0.185, 0.33], [0.13, 0.40], [0.075, 0.45], [0.068, 0.54],
-  ].map(([x, y]) => [x * s, y * s]);
-  group.add(lathe(profile, brandMaterial(def.brand)));
-  const top = makePort('socket', 'socket', 'NS 29/32', 0, 0.615 * s, 0, 0, 1, 0);
-  addCollar(group, top);
-  const liquid = makeLiquidMesh(group);
-  const bubbles = makeBubbles(group, { y0: 0.07 * s, y1: 0.35 * s, radius: 0.145 * s, centerY: 0.21 * s });
-  // Brand logo on the side, borosilicate badge near the base — wrapped onto the curved glass
-  applyBrandLogo(group, def.brand, { radius: 0.21 * s, y: 0.22 * s, size: 0.14 * s });
-  applyBadge(group, 'borosilicate', { radius: 0.13 * s, y: 0.07 * s, size: 0.11 * s });
-  applyBadge(group, 'temperature', { radius: 0.13 * s, y: 0.07 * s, size: 0.11 * s });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.20 * s, y: 0.34 * s, size: 0.10 * s });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.125 * s, y: 0.045 * s, size: 0.08 * s });
-  return {
-    group,
-    ports: [top],
-    liquid,
-    liquidSpec: { type: 'sphere', radius: 0.2 * s, centerY: 0.21 * s, y0: 0.012 * s, maxY: 0.41 * s },
-    bubbles,
-  };
-}
-
-function buildErlenmeyer(def) {
-  const s = def.scale || 1;
-  const group = new THREE.Group();
-  const profile = [
-    [0.001, 0], [0.155, 0.005], [0.205, 0.025], [0.19, 0.085], [0.14, 0.25],
-    [0.09, 0.42], [0.072, 0.48], [0.068, 0.54],
-  ].map(([x, y]) => [x * s, y * s]);
-  group.add(lathe(profile, brandMaterial(def.brand)));
-  const top = makePort('socket', 'socket', 'NS 29/32', 0, 0.615 * s, 0, 0, 1, 0);
-  addCollar(group, top);
-  const liquid = makeLiquidMesh(group);
-  const bubbles = makeBubbles(group, { y0: 0.06 * s, y1: 0.32 * s, radius: 0.1 * s, centerY: 0.16 * s });
-  applyBrandLogo(group, def.brand, { radius: 0.15 * s, y: 0.22 * s, size: 0.14 * s });
-  applyBadge(group, 'borosilicate', { radius: 0.19 * s, y: 0.07 * s, size: 0.11 * s });
-  applyBadge(group, 'temperature', { radius: 0.19 * s, y: 0.07 * s, size: 0.11 * s });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.18 * s, y: 0.34 * s, size: 0.10 * s });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.185 * s, y: 0.045 * s, size: 0.08 * s });
-  return {
-    group,
-    ports: [top],
-    liquid,
-    liquidSpec: { type: 'frustum', y0: 0.02 * s, y1: 0.46 * s, r0: 0.185 * s, r1: 0.08 * s },
-    bubbles,
-  };
-}
-
-function buildReceivingFlask(def = {}) {
-  const w = def.scale || 1;
-  const group = new THREE.Group();
-  const profile = [
-    [0.001, 0], [0.1, 0.004], [0.15, 0.02], [0.13, 0.08], [0.085, 0.22],
-    [0.058, 0.30], [0.055, 0.325],
-  ].map(([x, y]) => [x * w, y]);
-  group.add(lathe(profile, brandMaterial(def.brand)));
-  const top = makePort('socket', 'socket', 'NS 14/23', 0, 0.385, 0, 0, 1, 0);
-  addCollar(group, top);
-  const liquid = makeLiquidMesh(group);
-  const bubbles = makeBubbles(group, { y0: 0.04, y1: 0.24, radius: 0.08 * w, centerY: 0.12 }, 8);
-  applyBrandLogo(group, def.brand, { radius: 0.10 * w, y: 0.18 * w, size: 0.12 * w });
-  applyBadge(group, 'borosilicate', { radius: 0.14 * w, y: 0.05 * w, size: 0.09 * w });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.09 * w, y: 0.26 * w, size: 0.09 * w });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.135 * w, y: 0.03 * w, size: 0.07 * w });
-  return {
-    group,
-    ports: [top],
-    liquid,
-    liquidSpec: { type: 'frustum', y0: 0.02, y1: 0.31, r0: 0.135 * w, r1: 0.056 * w },
-    bubbles,
-  };
-}
-
-function buildBeaker(def = {}) {
-  const group = new THREE.Group();
-  const profile = [[0.001, 0], [0.16, 0], [0.17, 0.012], [0.175, 0.42]];
-  group.add(lathe(profile, brandMaterial(def.brand)));
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.008, 8, 40), brandMaterial('Corning'));
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.42;
-  group.add(rim);
-  // Graduation ticks — wrapped rings on the beaker wall, flush with the glass
-  for (let i = 0; i < 5; i++) {
-    const y = 0.1 + i * 0.06;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.173, 0.002, 8, 36), MATERIALS.frost);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = y;
-    ring.renderOrder = 2;
-    ring.polygonOffset = true;
-    ring.polygonOffsetFactor = -1;
-    ring.polygonOffsetUnits = -1;
-    group.add(ring);
-  }
-  const liquid = makeLiquidMesh(group);
-  applyBrandLogo(group, def.brand, { radius: 0.17, y: 0.25, size: 0.15 });
-  applyBadge(group, 'borosilicate', { radius: 0.17, y: 0.08, size: 0.10 });
-  applyBadge(group, 'temperature', { radius: 0.17, y: 0.08, size: 0.10 });
-  // Volume marking and borosilicate micro-text near the base
-  applyTextDecal(group, `${def.capacity} mL`, { radius: 0.165, y: 0.34, size: 0.10 });
-  applyTextDecal(group, 'BOROSILICATE 3.3', { radius: 0.165, y: 0.05, size: 0.08 });
-  return {
-    group,
-    ports: [],
-    liquid,
-    liquidSpec: { type: 'cylinder', y0: 0.015, y1: 0.385, r: 0.158 },
-    bubbles: null,
-  };
-}
-
-function buildStillHead() {
-  const group = new THREE.Group();
-  // bottom NS 29/32 cone (port at y = 0.03)
-  const bottom = makePort('cone-bottom', 'cone', 'NS 29/32', 0, 0.03, 0, 0, -1, 0);
-  addCollar(group, bottom);
-  group.add(tubeBetween(new THREE.Vector3(0, 0.085, 0), new THREE.Vector3(0, 0.34, 0), 0.052, brandMaterial('Schott')));
-  // top NS 14/23 socket
-  const top = makePort('socket-top', 'socket', 'NS 14/23', 0, 0.395, 0, 0, 1, 0);
-  addCollar(group, top);
-  // side arm
-  group.add(tubeBetween(new THREE.Vector3(0.04, 0.2, 0), new THREE.Vector3(0.215, 0.115, 0), 0.042, brandMaterial('Schott')));
-  const sideDir = new THREE.Vector3(0.86, -0.51, 0);
-  const side = makePort('cone-side', 'cone', 'NS 14/23', 0.275, 0.078, 0, sideDir.x, sideDir.y, sideDir.z);
-  addCollar(group, side);
-  applyBrandLogo(group, 'Schott', { radius: 0.052, y: 0.22, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.052, y: 0.05, size: 0.09 });
-  return { group, ports: [bottom, top, side], liquid: null, liquidSpec: null, bubbles: null };
-}
-
-function buildCondenser() {
-  const group = new THREE.Group();
-  // inlet socket NS 14/23 on the left, pointing -X
-  const inlet = makePort('socket-in', 'socket', 'NS 14/23', -0.28, 0, 0, -1, 0, 0);
-  addCollar(group, inlet);
-  // inner tube
-  group.add(tubeBetween(new THREE.Vector3(-0.24, 0, 0), new THREE.Vector3(0.24, 0, 0), 0.03, brandMaterial('Schott')));
-  // cooling jacket
-  group.add(tubeBetween(new THREE.Vector3(-0.19, 0, 0), new THREE.Vector3(0.19, 0, 0), 0.086, brandMaterial('Schott'), 28));
-  for (const x of [-0.19, 0.19]) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.011, 8, 28), MATERIALS.frost);
-    ring.rotation.y = Math.PI / 2;
-    ring.position.x = x;
-    group.add(ring);
-  }
-  // hose barbs
-  group.add(tubeBetween(new THREE.Vector3(-0.12, 0.075, 0), new THREE.Vector3(-0.12, 0.135, 0), 0.018, MATERIALS.frost, 12));
-  group.add(tubeBetween(new THREE.Vector3(0.1, -0.075, 0), new THREE.Vector3(0.1, -0.135, 0), 0.018, MATERIALS.frost, 12));
-  // downturned delivery tip
-  group.add(tubeBetween(new THREE.Vector3(0.225, 0, 0), new THREE.Vector3(0.28, -0.1, 0), 0.031, brandMaterial('Schott')));
-  group.add(tubeBetween(new THREE.Vector3(0.28, -0.1, 0), new THREE.Vector3(0.28, -0.13, 0), 0.031, brandMaterial('Schott')));
-  const outlet = makePort('cone-out', 'cone', 'NS 14/23', 0.28, -0.16, 0, 0, -1, 0);
-  addCollar(group, outlet);
-  applyBrandLogo(group, 'Schott', { radius: 0.086, y: 0.05, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.086, y: -0.08, size: 0.09 });
-  return { group, ports: [inlet, outlet], liquid: null, liquidSpec: null, bubbles: null };
-}
-
-function buildColumn() {
-  const group = new THREE.Group();
-  const bottom = makePort('cone-bottom', 'cone', 'NS 29/32', 0, 0.03, 0, 0, -1, 0);
-  addCollar(group, bottom);
-  group.add(tubeBetween(new THREE.Vector3(0, 0.085, 0), new THREE.Vector3(0, 0.335, 0), 0.064, brandMaterial('Schott')));
-  const top = makePort('socket-top', 'socket', 'NS 29/32', 0, 0.37, 0, 0, 1, 0);
-  addCollar(group, top);
-  // Vigreux spikes
-  const spikeGeo = new THREE.ConeGeometry(0.03, 0.075, 10);
-  for (let i = 0; i < 5; i++) {
-    const y = 0.12 + i * 0.04;
-    const left = new THREE.Mesh(spikeGeo, MATERIALS.frost);
-    left.position.set(-0.035, y, 0);
-    left.rotation.z = -Math.PI / 2;
-    group.add(left);
-    const right = new THREE.Mesh(spikeGeo, MATERIALS.frost);
-    right.position.set(0.035, y + 0.02, 0);
-    right.rotation.z = Math.PI / 2;
-    group.add(right);
-  }
-  applyBrandLogo(group, 'Schott', { radius: 0.064, y: 0.22, size: 0.13 });
-  applyBadge(group, 'borosilicate', { radius: 0.064, y: 0.05, size: 0.09 });
-  return { group, ports: [bottom, top], liquid: null, liquidSpec: null, bubbles: null };
-}
-
-function buildStopper() {
-  const group = new THREE.Group();
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.078, 0.095, 28), MATERIALS.frost);
-  cone.position.y = 0.05;
-  group.add(cone);
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.04, 20), MATERIALS.frost);
-  knob.position.y = 0.11;
-  group.add(knob);
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), MATERIALS.frost);
-  top.position.y = 0.14;
-  group.add(top);
-  const p = makePort('cone', 'cone', 'NS 29/32', 0, 0.0, 0, 0, -1, 0);
-  return { group, ports: [p], liquid: null, liquidSpec: null, bubbles: null };
-}
-
+/** Heating mantle on a support stand, high enough for a full-size receiver to hang beside it. */
 function buildMantle() {
   const group = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.125, 36), MATERIALS.darkMetal);
-  base.position.y = 0.0625;
-  group.add(base);
-  const top = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.03, 12, 36), MATERIALS.metal);
-  top.rotation.x = Math.PI / 2;
-  top.position.y = 0.135;
-  group.add(top);
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: 0x2a1608,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.05,
-    roughness: 0.6,
-    metalness: 0.2,
+  const rimY = (NEST.bottom + NEST.rim) * MM;
+  const bodyBase = 0.27;
+  const R = 0.32;
+  const rimR = NEST.rimRadius * MM;
+  const nestR = NEST.radius * MM;
+  // stand: base plate, three legs, top plate
+  group.add(new THREE.Mesh(cached('mantle:plate', () => new THREE.CylinderGeometry(0.31, 0.33, 0.02, 40).translate(0, 0.022, 0)), MATERIALS.darkMetal));
+  group.add(new THREE.Mesh(cached('mantle:top', () => new THREE.CylinderGeometry(0.31, 0.31, 0.018, 40).translate(0, bodyBase - 0.009, 0)), MATERIALS.metal));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    const x = Math.cos(a) * 0.25;
+    const z = Math.sin(a) * 0.25;
+    group.add(tubeBetween(new THREE.Vector3(x, 0.03, z), new THREE.Vector3(x, bodyBase - 0.015, z), 0.016, MATERIALS.metal, 14));
+    group.add(box(0.05, 0.012, 0.05, MATERIALS.rubber, x * 1.05, 0.006, z * 1.05));
+  }
+  const shellGeo = cached('mantle:body', () => new THREE.LatheGeometry([
+    [0.001, bodyBase], [R - 0.012, bodyBase], [R, bodyBase + 0.012], [R, rimY - 0.05], [R - 0.012, rimY - 0.014], [R - 0.045, rimY], [rimR + 0.02, rimY], [rimR + 0.004, rimY - 0.004],
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 56));
+  group.add(new THREE.Mesh(shellGeo, MATERIALS.darkMetal));
+  const ring = new THREE.Mesh(cached('mantle:ring', () => new THREE.TorusGeometry(R - 0.028, 0.012, 10, 56).rotateX(Math.PI / 2)), MATERIALS.metal);
+  ring.position.y = rimY - 0.006;
+  group.add(ring);
+  // heating fabric: the cup itself
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0x2a1608, emissive: 0xf59e0b, emissiveIntensity: 0.05, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const cup = cached('mantle:cup', () => {
+    const pts = [];
+    const cy = NEST.bottom * MM + nestR;
+    const end = Math.asin((rimY - cy) / nestR);
+    for (let i = 0; i <= 20; i++) {
+      const a = -Math.PI / 2 + ((end + Math.PI / 2) * i) / 20;
+      pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * nestR), cy + Math.sin(a) * nestR - 0.002));
+    }
+    return new THREE.LatheGeometry(pts, 48);
   });
-  const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.02, 36), glowMat);
-  glow.position.y = 0.133;
-  group.add(glow);
-  // control box on the front
-  const panel = box(0.2, 0.075, 0.05, MATERIALS.black, 0, 0.06, 0.315);
-  group.add(panel);
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.035, 20), MATERIALS.brass);
+  group.add(new THREE.Mesh(cup, glowMat));
+  // control panel on the front
+  const py = bodyBase + 0.13;
+  group.add(box(0.34, 0.15, 0.06, MATERIALS.black, 0, py, R - 0.005));
+  const face = R + 0.026;
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.035, 24), MATERIALS.brass);
   knob.rotation.x = Math.PI / 2;
-  knob.position.set(-0.055, 0.06, 0.35);
+  knob.position.set(-0.115, py, face + 0.016);
   group.add(knob);
   const ledMat = new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xf59e0b, emissiveIntensity: 0.0 });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), ledMat);
-  led.position.set(0.06, 0.06, 0.345);
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), ledMat);
+  led.position.set(0.145, py + 0.045, face);
   group.add(led);
-  // Machine badge on the front panel
-  const badgeTex = getBadge('mantle');
-  if (badgeTex) {
-    const badgeMat = new THREE.MeshStandardMaterial({
-      map: badgeTex,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.11), badgeMat);
-    badgeMesh.position.set(0, 0.06, 0.346);
-    group.add(badgeMesh);
-  }
-  // feet
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    group.add(box(0.05, 0.02, 0.05, MATERIALS.rubber, Math.cos(a) * 0.25, 0.0, Math.sin(a) * 0.25));
-  }
-  return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null, glowMat, ledMat };
+  nameplate(group, 'mantle', 0.18, 0.025, py, face + 0.002);
+  return { group, ports: [], glowMat, ledMat };
 }
 
-function buildBurette() {
+/** Burette on its stand. Shortened to fit the room: a real 50 mL burette would be 4 units tall. */
+function buildBurette(def) {
   const group = new THREE.Group();
   group.add(box(0.3, 0.028, 0.22, MATERIALS.darkMetal, 0, 0.014, 0));
   group.add(box(0.28, 0.006, 0.2, MATERIALS.rubber, 0, 0.001, 0));
-  // rod
   group.add(tubeBetween(new THREE.Vector3(-0.105, 0.028, -0.04), new THREE.Vector3(-0.105, 1.08, -0.04), 0.013, MATERIALS.metal, 14));
-  // clamp arm
-  group.add(tubeBetween(new THREE.Vector3(-0.105, 0.72, -0.04), new THREE.Vector3(0.0, 0.72, 0.0), 0.011, MATERIALS.metal, 12));
-  const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.011, 8, 20), MATERIALS.metal);
-  clamp.position.set(0, 0.72, 0);
+  group.add(tubeBetween(new THREE.Vector3(-0.105, 0.98, -0.04), new THREE.Vector3(0.0, 0.98, -0.035), 0.011, MATERIALS.metal, 12));
+  const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 24), MATERIALS.metal);
+  clamp.position.set(0, 0.98, 0);
   clamp.rotation.x = Math.PI / 2;
   group.add(clamp);
-  // tube
-  group.add(tubeBetween(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(0, 1.02, 0), 0.03, brandMaterial('Kimble'), 20));
-  // funnel top
-  const funnel = lathe([[0.028, 1.02], [0.035, 1.04], [0.055, 1.09]], brandMaterial('Kimble'));
-  group.add(funnel);
-  // graduations — wrapped rings flush with the burette tube
-  for (let i = 0; i <= 10; i++) {
-    const y = 0.34 + i * 0.065;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.0035, 6, 20), MATERIALS.frost);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = y;
-    ring.renderOrder = 2;
-    ring.polygonOffset = true;
-    ring.polygonOffsetFactor = -1;
-    ring.polygonOffsetUnits = -1;
-    group.add(ring);
-  }
-  // stopcock
-  const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.075, 16), brandMaterial('Kimble'));
-  valve.position.y = 0.285;
+  addGlass(group, 'burette:tube', () => shell(turned([[1.6, 36], [2.4, 46], [2.8, 50], [5.4, 58], [6, 62], [6, 203], [6.4, 206], [10.5, 216], [11, 218]]), 1), 36);
+  const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 20), MATERIALS.frost);
+  valve.position.y = 0.272;
   group.add(valve);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.17, 12), MATERIALS.frost);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 12), MATERIALS.rubber);
   handle.rotation.x = Math.PI / 2;
-  handle.position.set(0, 0.285, 0.0);
+  handle.position.set(0, 0.272, 0.02);
   group.add(handle);
-  const grip = box(0.03, 0.05, 0.1, MATERIALS.frost, 0, 0.285, 0.085);
-  group.add(grip);
-  // tip
-  group.add(tubeBetween(new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(0, 0.19, 0), 0.014, brandMaterial('Kimble'), 12));
-  // liquid column
-  const liqMat = new THREE.MeshPhysicalMaterial({
-    color: 0x9fd8ff, transparent: true, opacity: 0.45, roughness: 0.1, depthWrite: false,
+  group.add(box(0.075, 0.022, 0.014, MATERIALS.rubber, 0, 0.272, 0.085));
+  // 0 at the top, 50 at the stopcock; the bore is cylindrical, so the scale is linear
+  const yOf = (mL) => 60 + (144 * (50 - mL)) / 50;
+  addPrint(group, 'burette:scale', 15, 150, tubeSurface(6, 132), (ctx) => {
+    ctx.lineWidth = 0.22;
+    ctx.beginPath();
+    for (let mL = 0; mL <= 50; mL++) {
+      const y = 132 - yOf(mL);
+      const len = mL % 10 === 0 ? 5 : mL % 5 === 0 ? 3.8 : 2.4;
+      ctx.moveTo(-1.5, y);
+      ctx.lineTo(-1.5 + len, y);
+    }
+    ctx.stroke();
+    for (let mL = 0; mL <= 50; mL += 5) text(ctx, String(mL), 4, 132 - yOf(mL), 2.6, { align: 'left' });
   });
-  const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 1, 14), liqMat);
+  addPrint(group, 'burette:brand', 8, 24, (u, v) => tubeSurface(6, 172)(u - 6.5, v), (ctx, logo) => {
+    ctx.save();
+    ctx.rotate(-Math.PI / 2);
+    text(ctx, '50 ml', -7, 0, 3);
+    ctx.restore();
+    logo(def.brand, 0, -5, 7, 7);
+  });
+  const liqMat = new THREE.MeshPhysicalMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.45, roughness: 0.1, depthWrite: false });
+  const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 1, 20), liqMat);
+  liq.renderOrder = ORDER.liquid;
   liq.visible = false;
   liq.position.y = 0.3;
   group.add(liq);
-  applyBrandLogo(group, 'Kimble', { radius: 0.03, y: 0.75, size: 0.12 });
-  applyBadge(group, 'borosilicate', { radius: 0.03, y: 0.34, size: 0.09 });
-  applyBadge(group, 'temperature', { radius: 0.03, y: 0.34, size: 0.09 });
-  return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null, buretteLiquid: liq };
+  return { group, ports: [], buretteLiquid: liq };
 }
 
 function buildRetortStand() {
@@ -659,93 +1005,99 @@ function buildRetortStand() {
   group.add(tubeBetween(new THREE.Vector3(-0.18, 0.04, -0.06), new THREE.Vector3(-0.18, 1.32, -0.06), 0.02, MATERIALS.metal, 16));
   for (const [y, len] of [[0.62, 0.34], [0.96, 0.28]]) {
     group.add(tubeBetween(new THREE.Vector3(-0.18, y, -0.06), new THREE.Vector3(-0.18 + len, y, -0.06), 0.012, MATERIALS.metal, 10));
-    const boss = box(0.06, 0.07, 0.06, MATERIALS.black, -0.18, y, -0.06);
-    group.add(boss);
+    group.add(box(0.06, 0.07, 0.06, MATERIALS.black, -0.18, y, -0.06));
     const jaw = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 8, 18, Math.PI * 1.45), MATERIALS.metal);
     jaw.position.set(-0.18 + len + 0.03, y, -0.06);
     jaw.rotation.x = Math.PI / 2;
     jaw.rotation.z = Math.PI * 0.25;
     group.add(jaw);
   }
-  // Machine badge on the base
-  const badgeTex = getBadge('station');
-  if (badgeTex) {
-    const badgeMat = new THREE.MeshStandardMaterial({
-      map: badgeTex,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.11), badgeMat);
-    badgeMesh.position.set(0.18, 0.035, 0);
-    badgeMesh.rotation.y = Math.PI / 4;
-    group.add(badgeMesh);
-  }
-  return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null };
+  const plate = nameplate(group, 'station', 0.18, 0.12, 0.0415, 0.06);
+  if (plate) plate.rotation.x = -Math.PI / 2;
+  return { group, ports: [] };
 }
 
+/** Scissor lab jack; setHeight moves the platform. */
 function buildLabJack() {
-  // Platform top sits at y = 0.46: exactly where a receiving flask hangs when a
-  // Vigreux column lifts the still head above a boiling flask seated in the mantle.
-  const top = 0.46;
-  const mid = top / 2;
   const group = new THREE.Group();
   group.add(box(0.36, 0.025, 0.3, MATERIALS.darkMetal, 0, 0.0125, 0));
-  group.add(box(0.36, 0.025, 0.3, MATERIALS.metal, 0, top - 0.0125, 0));
-  group.add(box(0.34, 0.006, 0.28, MATERIALS.rubber, 0, top - 0.003, 0));
-  // scissor bars
-  for (const z of [-0.1, 0.1]) {
-    const a = box(0.52, 0.014, 0.018, MATERIALS.metal, 0, mid, z);
-    a.rotation.z = 0.9;
-    group.add(a);
-    const b = box(0.52, 0.014, 0.018, MATERIALS.metal, 0, mid, z);
-    b.rotation.z = -0.9;
-    group.add(b);
+  const plate = box(0.36, 0.025, 0.3, MATERIALS.metal);
+  const mat = box(0.34, 0.006, 0.28, MATERIALS.rubber);
+  group.add(plate, mat);
+  const STAGES = 5;
+  const bars = [];
+  for (let s = 0; s < STAGES; s++) {
+    for (const z of [-0.12, 0.12]) {
+      for (const dir of [1, -1]) {
+        const b = box(1, 0.014, 0.016, MATERIALS.metal, 0, 0, z + dir * 0.009);
+        group.add(b);
+        bars.push({ b, s, dir });
+      }
+    }
   }
-  const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.28, 12), MATERIALS.brass);
-  screw.rotation.x = Math.PI / 2;
-  screw.position.set(0, mid, 0.02);
-  group.add(screw);
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 20), MATERIALS.black);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 20), MATERIALS.black);
   knob.rotation.x = Math.PI / 2;
-  knob.position.set(0, mid, 0.19);
-  group.add(knob);
-  // Machine badge on the front
-  const badgeTex = getBadge('jack');
-  if (badgeTex) {
-    const badgeMat = new THREE.MeshStandardMaterial({
-      map: badgeTex,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const badgeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.12), badgeMat);
-    badgeMesh.position.set(0, 0.34, 0.165);
-    group.add(badgeMesh);
-  }
-  return { group, ports: [], liquid: null, liquidSpec: null, bubbles: null };
+  const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 12), MATERIALS.brass);
+  screw.rotation.x = Math.PI / 2;
+  group.add(knob, screw);
+  nameplate(group, 'jack', 0.15, 0, 0, 0)?.position.set(0.09, 0.055, 0.156);
+  const setHeight = (h) => {
+    plate.position.y = h - 0.0155;
+    mat.position.y = h - 0.003;
+    // use as many scissor stages as the height needs, so the bars never fold flat or stand upright
+    const span = h - 0.053;
+    const n = Math.min(STAGES, Math.max(1, Math.ceil(span / 0.42)));
+    const step = span / n;
+    const w = 0.3;
+    for (const { b, s, dir } of bars) {
+      b.visible = s < n;
+      const stage = Math.min(s, n - 1); // spare bars stay inside the jack, hidden behind the top stage
+      b.scale.x = Math.hypot(w, step);
+      b.rotation.z = dir * Math.atan2(step, w);
+      b.position.y = 0.025 + step * (stage + 0.5);
+    }
+    knob.position.set(0, 0.025 + step / 2, 0.18);
+    screw.position.set(0, 0.025 + step / 2, 0.01);
+  };
+  setHeight(JACK_REST);
+  return { group, ports: [], setHeight };
 }
 
 /* ------------------------------------------------------------------ */
 /*  Public API                                                         */
 /* ------------------------------------------------------------------ */
 
+const BUILDERS = {
+  rbFlask: buildVessel,
+  erlenmeyer: buildVessel,
+  receivingFlask: buildVessel,
+  beaker: buildVessel,
+  stillHead: buildStillHead,
+  condenser: buildCondenser,
+  adapter: buildAdapter,
+  column: buildColumn,
+  stopper: buildStopper,
+  mantle: buildMantle,
+  burette: buildBurette,
+  retortStand: buildRetortStand,
+  labJack: buildLabJack,
+};
+
+const boundsCache = new Map();
+
+function visibleBounds(group) {
+  const box = new THREE.Box3();
+  group.updateMatrixWorld(true);
+  group.traverseVisible((o) => {
+    if (o.isMesh) box.expandByObject(o);
+  });
+  return box;
+}
+
 export function createGlassware(def) {
-  switch (def.model) {
-    case 'rbFlask': return buildRbFlask(def);
-    case 'erlenmeyer': return buildErlenmeyer(def);
-    case 'receivingFlask': return buildReceivingFlask(def);
-    case 'beaker': return buildBeaker(def);
-    case 'stillHead': return buildStillHead(def);
-    case 'condenser': return buildCondenser(def);
-    case 'column': return buildColumn(def);
-    case 'stopper': return buildStopper(def);
-    case 'mantle': return buildMantle(def);
-    case 'burette': return buildBurette(def);
-    case 'retortStand': return buildRetortStand(def);
-    case 'labJack': return buildLabJack(def);
-    default: return buildBeaker(def);
-  }
+  const built = BUILDERS[def.model](def);
+  if (!boundsCache.has(def.id)) boundsCache.set(def.id, visibleBounds(built.group));
+  return { liquid: null, liquidSpec: null, bubbles: null, ...built, bounds: boundsCache.get(def.id) };
 }
 
 /** Rebuild the liquid mesh when volume or colour changes. */
@@ -759,37 +1111,31 @@ export function updateLiquidVisual(node) {
   if (node._liquidKey === key) return;
   node._liquidKey = key;
 
-  const f = Math.min(1, Math.max(0, c.volume / (node.capacity || 250)));
-  if (c.volume <= 0.3 || f <= 0.002) {
+  if (c.volume <= 0.3) {
     mesh.visible = false;
     return;
   }
   mesh.visible = true;
 
-  let geo;
-  if (spec.type === 'sphere') {
-    const level = spec.y0 + f * (spec.maxY - spec.y0);
-    const pts = [new THREE.Vector2(0.0008, spec.y0)];
-    const steps = 16;
-    for (let i = 0; i <= steps; i++) {
-      const y = spec.y0 + ((level - spec.y0) * i) / steps;
-      const dy = y - spec.centerY;
-      const x = Math.sqrt(Math.max(0.0004, spec.radius * spec.radius - dy * dy)) * 0.95;
-      pts.push(new THREE.Vector2(x, y));
+  // Fill the real bore up to the height that holds this volume.
+  const { model } = spec;
+  const level = model.levelFor(c.volume);
+  const pts = [];
+  let last = model.inner[0];
+  for (const p of model.inner) {
+    if (p[1] > level) {
+      const t = (level - last[1]) / (p[1] - last[1] || 1);
+      last = [last[0] + (p[0] - last[0]) * t, level];
+      pts.push(last);
+      break;
     }
-    geo = new THREE.LatheGeometry(pts, 36);
-  } else if (spec.type === 'frustum') {
-    const h = (spec.y1 - spec.y0) * f;
-    const rTop = spec.r0 + (spec.r1 - spec.r0) * f;
-    geo = new THREE.CylinderGeometry(rTop * 0.97, spec.r0 * 0.97, h, 32, 1, false);
-    geo.translate(0, spec.y0 + h / 2, 0);
-  } else {
-    const h = (spec.y1 - spec.y0) * f;
-    geo = new THREE.CylinderGeometry(spec.r * 0.98, spec.r * 0.98, h, 32, 1, false);
-    geo.translate(0, spec.y0 + h / 2, 0);
+    pts.push(p);
+    last = p;
   }
+  pts.push([0, level]);
   mesh.geometry.dispose();
-  mesh.geometry = geo;
+  mesh.geometry = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0.0001, (r - 0.1) * MM), y * MM)), 48);
+  if (node.bubbles) node.bubbles.region.y1 = Math.max(node.bubbles.region.y0 + 0.01, level * MM - 0.01);
 
   const mat = mesh.material;
   mat.color.set(analysis.color);

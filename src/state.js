@@ -1,5 +1,6 @@
 import { emptyContents } from './sim/chemistry.js';
 import { ITEMS } from './data/catalog.js';
+import { isSupport, seatHeight } from './scene/seating.js';
 
 export const SAVE_KEY = 'chemworks.save.v1';
 export const START_MINUTE = 8 * 60; // lab opens at 08:00 on day 1
@@ -33,13 +34,14 @@ export function createInitialState() {
       {
         uid: 'node-flask-1',
         itemId: 'rbFlask250',
-        position: [-0.62, 0.14, 0.08],
+        position: [-0.62, seatHeight('mantle', 'rbFlask250'), 0.08],
         quaternion: [0, 0, 0, 1],
         contents: emptyContents(),
         mantle: null,
       },
     ],
     connections: [],
+    heldItem: null, // glassware/hardware in the player's hands: { itemId, contents, burette }
     contracts: {
       active: [],
       completed: [],
@@ -53,8 +55,74 @@ export function createInitialState() {
       spills: 0,
     },
     tutorialDismissed: false,
+    glasswareRev: GLASSWARE_REV,
     createdAt: Date.now(),
   };
+}
+
+/** Raised when the glass models change shape, so older saves are refitted once. */
+const GLASSWARE_REV = 2;
+const OLD_SEAT = { mantle: 0.14, jack: 0.46 };
+
+/**
+ * Refit a save made before the full-size glassware: seat vessels at the new
+ * heights and put a receiving adapter into every condenser-to-receiver joint.
+ * A save that owns a condenser gets one adapter even if nothing was connected.
+ */
+function refitGlassware(s) {
+  const kindOf = (itemId) => ITEMS[itemId]?.kind;
+  const placed = s.placements || (s.placements = []);
+  const byUid = new Map(placed.map((p) => [p.uid, p]));
+
+  for (const support of placed.filter((p) => isSupport(kindOf(p.itemId)))) {
+    const kind = kindOf(support.itemId);
+    const [sx, sy, sz] = support.position;
+    const reach = (v) => Math.hypot(v.position[0] - sx, v.position[2] - sz);
+    const vessel = placed
+      .filter((v) => kindOf(v.itemId) === 'vessel' && reach(v) < 0.42 && Math.abs(v.position[1] - sy - OLD_SEAT[kind]) < 0.08)
+      .sort((a, b) => reach(a) - reach(b))[0];
+    if (vessel) vessel.position = [sx, sy + seatHeight(kind, vessel.itemId), sz];
+  }
+
+  const slopes = (end) => {
+    const kind = kindOf(byUid.get(end.uid)?.itemId);
+    return (kind === 'condenser' && end.port === 'cone-out') || (kind === 'stillHead' && end.port === 'cone-side');
+  };
+  const isVessel = (end) => kindOf(byUid.get(end.uid)?.itemId) === 'vessel';
+  let fitted = 0;
+  s.connections = (s.connections || []).flatMap((c) => {
+    const [cone, flask] = slopes(c.a) && isVessel(c.b) ? [c.a, c.b] : slopes(c.b) && isVessel(c.a) ? [c.b, c.a] : [];
+    if (!cone) return [c];
+    fitted += 1;
+    const adapter = {
+      uid: uid('node-adapter'),
+      itemId: 'receivingAdapter',
+      position: [...byUid.get(flask.uid).position],
+      quaternion: [0, 0, 0, 1],
+      contents: null,
+    };
+    placed.push(adapter);
+    return [
+      { id: uid('conn'), a: { ...cone }, b: { uid: adapter.uid, port: 'socket-in' } },
+      { id: uid('conn'), a: { uid: adapter.uid, port: 'cone-out' }, b: { ...flask } },
+    ];
+  });
+
+  const owned = [
+    ...(s.inventory || []).filter((e) => e.qty > 0),
+    ...placed,
+    ...(s.deliveries || []).flatMap((d) => d.items || []),
+    ...(s.heldItem ? [s.heldItem] : []),
+  ];
+  if (!fitted && owned.some((e) => kindOf(e.itemId) === 'condenser')) {
+    s.inventory = [...(s.inventory || []), { uid: uid('inv'), itemId: 'receivingAdapter', qty: 1 }];
+  }
+
+  // Only a still ever fills a receiver, so what is in one was distilled here.
+  for (const e of [...placed, s.heldItem]) {
+    if (e?.contents && ITEMS[e.itemId]?.role === 'receiver' && e.contents.distilled == null) e.contents.distilled = e.contents.ethanol || 0;
+  }
+  s.glasswareRev = GLASSWARE_REV;
 }
 
 export function loadState() {
@@ -63,6 +131,7 @@ export function loadState() {
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.version !== 1) return createInitialState();
+    if ((parsed.glasswareRev || 1) < GLASSWARE_REV) refitGlassware(parsed);
     // Merge in any newly added top-level fields without losing the save.
     const base = createInitialState();
     return {

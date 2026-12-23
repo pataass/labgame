@@ -26,6 +26,7 @@ function kindTag(node) {
     case 'vessel': return node.def.role === 'receiver' ? 'RECEIVER' : 'VESSEL';
     case 'stillHead': return 'STILL HEAD';
     case 'condenser': return 'CONDENSER';
+    case 'adapter': return 'ADAPTER';
     case 'column': return 'COLUMN';
     case 'mantle': return 'HEATER';
     case 'burette': return 'TITRANT';
@@ -79,7 +80,7 @@ export class BenchPanel {
         if (sel.mantle.on) {
           const v = apparatus.vesselOnMantle(sel);
           if (v) game.notify(`Mantle ON at ${Math.round(sel.mantle.power * 100)}% power.`, 'amber', 'HEATING');
-          else game.notify('Mantle ON — place a flask in the nest.', 'amber', 'HEATING');
+          else game.notify('The mantle is on. Place a flask in the nest.', 'amber', 'HEATING');
         }
       } else if (action === 'burette-fill' && sel) {
         sim.fillBurette(sel);
@@ -223,6 +224,7 @@ export class BenchPanel {
     this.el.innerHTML = html.join('');
     this._cacheRefs();
     this._tutTimer = 999; // force tutorial render on next update
+    this.tutSignature = '';
   }
 
   _vesselHTML(node) {
@@ -306,7 +308,7 @@ export class BenchPanel {
           <button class="btn small" data-action="burette-fill" data-ref="fill-btn">FILL FROM NaOH STOCK (50 mL)</button>
           <button class="btn small" data-action="remove">REMOVE</button>
         </div>
-        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each 1.0 mL delivers 0.001 mol NaOH. Place the burette next to a beaker or flask and select the burette to titrate. Watch pH on the vessel — or add phenolphthalein for a pink endpoint.</div>
+        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each 1.0 mL delivers 0.001 mol NaOH. Place the burette next to a beaker or flask and select the burette to titrate. Watch the pH of the vessel, or add phenolphthalein for a pink endpoint.</div>
       </div>
     </div>`;
   }
@@ -364,7 +366,7 @@ export class BenchPanel {
       r.emptyBtn.disabled = a.volume <= 0.01;
 
       const compKey = [
-        Math.round(a.volume), Math.round(sel.contents.ethanol), Math.round(sel.contents.water),
+        Math.round(a.volume), Math.round(sel.contents.ethanol), Math.round((sel.contents.denaturant || 0) * 10), Math.round(sel.contents.water),
         Math.round(sel.contents.hcl * 1e5), Math.round(sel.contents.naoh * 1e5),
         Math.round(sel.contents.cuso4 * 1e5), Math.round(sel.contents.salt * 1e5),
         sel.contents.indicator ? 1 : 0,
@@ -374,6 +376,7 @@ export class BenchPanel {
         const c = sel.contents;
         const lines = [];
         if (c.ethanol > 0.05) lines.push(`<div class="analysis-line"><span>Ethanol</span><b>${f1(c.ethanol)} mL</b></div>`);
+        if (c.denaturant > 0.05) lines.push(`<div class="analysis-line"><span>Methanol (denaturant)</span><b>${f1(c.denaturant)} mL</b></div>`);
         if (c.water > 0.05) lines.push(`<div class="analysis-line"><span>Water</span><b>${f1(c.water)} mL</b></div>`);
         if (c.hcl > 1e-7) lines.push(`<div class="analysis-line"><span>HCl</span><b>${f2(c.hcl * 1000)} mmol</b></div>`);
         if (c.naoh > 1e-7) lines.push(`<div class="analysis-line"><span>NaOH</span><b>${f2(c.naoh * 1000)} mmol</b></div>`);
@@ -387,11 +390,11 @@ export class BenchPanel {
       // contextual hint
       const mantle = sim.mantleUnder(sel);
       let hint = '';
-      if (sel.boiling) hint = '● BOILING — vapour is travelling to the receiver.';
+      if (sel.boiling) hint = '● BOILING. Vapour is travelling to the receiver.';
       else if (mantle && mantle.mantle.on) hint = `Heating at ${Math.round(mantle.mantle.power * 100)}% power.`;
       else if (mantle) hint = 'Seated on a mantle. Select the mantle to switch the heater on.';
       else hint = 'Not on a mantle. Drag it onto the heating mantle to heat.';
-      if (a.pressure > 0.5) hint = '⚠ SEALED VESSEL — pressure rising! Remove the stopper or open a port.';
+      if (a.pressure > 0.5) hint = '⚠ SEALED VESSEL, pressure rising! Remove the stopper or open a port.';
       r.vesselHint.textContent = hint;
       r.vesselHint.style.color = a.pressure > 0.5 || sel.boiling ? 'var(--amber)' : '';
     }

@@ -23,7 +23,7 @@ page.on('console', (msg) => {
   const type = msg.type();
   const text = msg.text();
   logs.push(`[${type}] ${text}`);
-  if (type === 'error' || type === 'warning') errors.push(`[console.${type}] ${text}`);
+  if (type === 'error' || type === 'warn' || type === 'warning') errors.push(`[console.${type}] ${text}`);
 });
 page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}\n${err.stack || ''}`));
 page.on('requestfailed', (req) => errors.push(`[requestfailed] ${req.url()} ${req.failure()?.errorText}`));
@@ -84,7 +84,7 @@ try {
   // --- buy kit via store UI ---
   await click('.tab[data-view="store"]');
   await sleep(200);
-  for (const id of ['stillHead', 'liebigCondenser', 'receivingFlask100', 'ethanol60', 'bottlePack']) {
+  for (const id of ['stillHead', 'liebigCondenser', 'receivingAdapter', 'receivingFlask100', 'ethanol60', 'bottlePack']) {
     // switch category if button not visible
     const found = await page.evaluate((itemId) => {
       const b = document.querySelector(`[data-store-action="add"][data-id="${itemId}"]`);
@@ -135,7 +135,7 @@ try {
   console.log('AFTER UNPACK', JSON.stringify(await summary(), null, 1));
 
   // --- place equipment on bench via inventory UI ---
-  for (const id of ['stillHead', 'liebigCondenser', 'receivingFlask100']) {
+  for (const id of ['stillHead', 'liebigCondenser', 'receivingAdapter', 'receivingFlask100']) {
     await click('.tab[data-view="inventory"]');
     await sleep(150);
     await click(`[data-inv-action="place"][data-id="${id}"]`);
@@ -152,17 +152,22 @@ try {
     const flask = byItem('rbFlask250');
     const head = byItem('stillHead');
     const cond = byItem('liebigCondenser');
+    const adapter = byItem('receivingAdapter');
     const recv = byItem('receivingFlask100');
     const out = [];
     const r1 = a.connect(flask.uid, 'socket', head.uid, 'cone-bottom');
     out.push(['flask-head', r1]);
     const r2 = a.connect(head.uid, 'cone-side', cond.uid, 'socket-in');
     out.push(['head-cond', r2]);
-    const r3 = a.connect(cond.uid, 'cone-out', recv.uid, 'socket');
-    out.push(['cond-recv', r3]);
+    out.push(['cond-recv without adapter (must be null)', a.connect(cond.uid, 'cone-out', recv.uid, 'socket')]);
+    const r3 = a.connect(cond.uid, 'cone-out', adapter.uid, 'socket-in');
+    out.push(['cond-adapter', r3]);
+    const r4 = a.connect(adapter.uid, 'cone-out', recv.uid, 'socket');
+    out.push(['adapter-recv', r4]);
     return { out, conns: a.connections.length };
   });
   console.log('CONNECT', JSON.stringify(connectRes));
+  if (connectRes.conns !== 4) errors.push(`[test] expected 4 joints, got ${connectRes.conns}`);
   await sleep(400);
   await shot('06-bench-assembled');
 

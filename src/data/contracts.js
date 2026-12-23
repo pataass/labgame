@@ -9,7 +9,7 @@ export const CONTRACTS = {
   c1: {
     id: 'c1',
     company: 'NORTHWIND PHARMA',
-    title: 'Solvent recovery — ethanol concentrate',
+    title: 'Solvent recovery: ethanol concentrate',
     brief:
       'Our extraction line sends us 60% ethanol wash. Recover a usable 70%+ fraction on site and ship it back. We supply the wash through your catalog account.',
     reward: 240,
@@ -24,12 +24,13 @@ export const CONTRACTS = {
       volume: 100,
       volumeTolerance: 0.25,
       minPurity: 70,
+      distilledInLab: true,
     },
     steps: [
-      'Order the still head, Liebig condenser, 100 mL receiving flask, ethanol wash and a bottle pack.',
+      'Order the still head, Liebig condenser, receiving adapter, 100 mL receiving flask, ethanol wash and a bottle pack.',
       'Unpack the delivery in the Inventory tab.',
       'Charge the 250 mL flask with ~200 mL ethanol wash.',
-      'Assemble: flask → still head → condenser → receiving flask.',
+      'Assemble: flask → still head → condenser → receiving adapter → receiving flask.',
       'Heat the mantle and collect at least 100 mL of distillate.',
       'Fill a shipping bottle, print a GHS label, then ship from Contracts.',
     ],
@@ -86,8 +87,8 @@ export const CONTRACTS = {
     steps: [
       'Place a 250 mL beaker or Erlenmeyer on the bench.',
       'Add 150 mL distilled water.',
-      'Add 18.7 g copper(II) sulfate pentahydrate (0.075 mol).',
-      'Confirm the concentration readout is ≈0.50 M and the solution is deep blue.',
+      'Add 18.7 g copper(II) sulfate pentahydrate, ACS grade (0.073 mol at 98% assay).',
+      'Check that the concentration readout is between 0.45 and 0.55 M and the solution is deep blue.',
       'Fill a bottle; label with GHS07 + GHS09.',
     ],
   },
@@ -95,7 +96,7 @@ export const CONTRACTS = {
   c4: {
     id: 'c4',
     company: 'KŘEMŽE BREWERY',
-    title: 'Neutralization — pH 7 saline, 100 mL',
+    title: 'Neutralization: pH 7 saline, 100 mL',
     brief:
       'Our water panel needs a neutralized reference solution. Take 100 mL of 0.10 M HCl to pH 7 with 1.0 M NaOH, without overshooting. A drop of phenolphthalein helps.',
     reward: 260,
@@ -113,8 +114,8 @@ export const CONTRACTS = {
     },
     steps: [
       'Place a beaker on the bench and add 100 mL distilled water.',
-      'Add 10 mL of 1.0 M HCl → 0.01 mol acid (≈0.091 M).',
-      'Add 10 mL of 1.0 M NaOH → exactly 0.01 mol base, pH 7.',
+      'Add 10 mL of 1.0 M HCl, which is 0.01 mol of acid (≈0.091 M).',
+      'Add 10 mL of 1.0 M NaOH, exactly 0.01 mol of base, to reach pH 7.',
       'Optional: add phenolphthalein; it must stay colourless at pH 7.',
       'Fill and label as Sodium chloride solution / NaCl, no hazard diamonds.',
     ],
@@ -138,11 +139,12 @@ export const CONTRACTS = {
       volume: 200,
       volumeTolerance: 0.2,
       minPurity: 82,
+      distilledInLab: true,
     },
     steps: [
       'Unlock and buy the 500 mL flask, 250 mL receiving flask, Vigreux column and lab jack (all available after contract #1).',
       'Charge the 500 mL flask with 400–500 mL ethanol wash and seat it in the heating mantle.',
-      'Assemble flask → Vigreux column → still head → condenser → 250 mL receiver resting on the lab jack.',
+      'Assemble: flask → Vigreux column → still head → condenser → receiving adapter → 250 mL receiver. The lab jack sets itself to the receiver’s height.',
       'Collect 200–240 mL of distillate at ≥82% purity, then switch the mantle off before the receiver fills.',
       'Fill a bottle and label with GHS02.',
     ],
@@ -166,6 +168,7 @@ export function contractRequirements(contract) {
   const p = contract.product;
   const out = [`${p.volume} mL`, p.name];
   if (p.minPurity != null) out.push(`≥ ${p.minPurity}% purity`);
+  if (p.distilledInLab) out.push('distilled in this lab');
   if (p.concentration != null) out.push(`${p.concentration.toFixed(2)} M ±${Math.round(p.concentrationTolerance * 100)}%`);
   if (p.pHRange) out.push(`pH ${p.pHRange[0]}–${p.pHRange[1]}`);
   out.push(p.hazards.length ? p.hazards.join(' + ') : 'no GHS hazard');

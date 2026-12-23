@@ -25,6 +25,8 @@ export function createInventoryUI(game, ctx) {
     water: 225, ethanol60: 200, ethanol96: 50, hcl1m: 25, naoh1m: 10, cuso4: 18.7, phenolphthalein: 2,
   };
 
+  const amountOf = (id) => amounts[id] ?? amounts[ITEMS[id]?.family] ?? '';
+
   root.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-inv-action]');
     if (!btn) return;
@@ -35,8 +37,7 @@ export function createInventoryUI(game, ctx) {
     } else if (action === 'place') {
       ctx.placeItem(id);
     } else if (action === 'add') {
-      const item = ITEMS[id];
-      const amount = Number(amounts[id]);
+      const amount = Number(amountOf(id));
       const res = ctx.addReagentToSelected(id, amount);
       if (res && !res.ok) game.notify(res.reason || 'Could not add reagent.', 'amber', 'REAGENT');
     } else if (action === 'fill') {
@@ -79,7 +80,7 @@ export function createInventoryUI(game, ctx) {
               <div class="row" style="gap:8px"><span class="mono tiny ${arrived ? 'green' : 'amber'}">${arrived ? '● ARRIVED AT DOCK' : '◌ IN TRANSIT'}</span><span class="delivery-eta" data-eta="${d.eta}">${arrived ? 'ready to unpack' : `ETA ${Math.ceil(remaining)} lab min`}</span></div>
               <div class="delivery-items">${esc(lines)}</div>
             </div>
-            <button class="btn small ${arrived ? 'primary' : ''}" data-inv-action="unpack" data-id="${esc(d.id)}" ${arrived ? '' : 'disabled'}>${arrived ? 'UNPACK' : 'WAITING…'}</button>
+            <button class="btn small ${arrived ? 'primary' : ''}" data-inv-action="unpack" data-id="${esc(d.id)}" ${arrived ? '' : 'disabled'}>${arrived ? 'UNPACK' : 'IN TRANSIT'}</button>
           </div>`;
         }).join('')
       : `<div class="empty-note" style="text-align:left;padding:4px 0">No deliveries in transit. Place an order in the Supplier Store.</div>`;
@@ -108,7 +109,7 @@ export function createInventoryUI(game, ctx) {
             <div class="inv-name"><span>${esc(def.name)}</span><span class="inv-qty">${f1(e.qty)} ${esc(unit)}</span></div>
             <div class="inv-meta">${esc(def.nameCs)} · ${esc(def.formula || '')} ${ghs}</div>
             <div class="inv-actions">
-              <input type="number" min="0" step="0.1" value="${esc(amounts[e.itemId] ?? '')}" data-amount="${esc(e.itemId)}" aria-label="Amount in ${esc(unit)}" />
+              <input type="number" min="0" step="0.1" value="${esc(amountOf(e.itemId))}" data-amount="${esc(e.itemId)}" aria-label="Amount in ${esc(unit)}" />
               <span class="mono tiny dim">${esc(unit)}</span>
               <button class="btn small ${sel ? 'primary' : ''}" data-inv-action="add" data-id="${esc(e.itemId)}" ${sel && e.qty > 0 ? '' : 'disabled'}>ADD TO VESSEL</button>
             </div>
@@ -132,7 +133,7 @@ export function createInventoryUI(game, ctx) {
           return `<div class="bottle-row">
             <div>
               <div class="mono" style="font-size:12px">Bottle #${String(i + 1).padStart(2, '0')} · <span class="cyan">${esc(a.product?.name || 'Solution')}</span> · ${f1(a.volume)} mL · ${esc(measured(a))}</div>
-              <div class="inv-meta">${label ? `Label: ${esc(label.name)} / ${esc(label.formula)} · ${esc(label.value)} ${esc(label.valueUnit || '')} · ${esc(label.batchId)} · ${esc(haz)}` : 'Unlabelled — print a GHS label before shipping.'}</div>
+              <div class="inv-meta">${label ? `Label: ${esc(label.name)} / ${esc(label.formula)} · ${esc(label.value)} ${esc(label.valueUnit || '')} · ${esc(label.batchId)} · ${esc(haz)}` : 'No label yet. Print a GHS label before shipping.'}</div>
             </div>
             <div class="row">
               <span class="bottle-status ${label ? 'labeled' : 'filled'}">${label ? 'LABELLED' : 'FILLED'}</span>
@@ -152,7 +153,7 @@ export function createInventoryUI(game, ctx) {
         <div class="row">
           <span class="mono tiny dim">BUDGET</span>
           <span class="mono" style="font-size:16px;color:var(--amber)">${formatMoney(game.state.budget)}</span>
-          <button class="btn small" data-inv-action="go-bench">OPEN 3D BENCH →</button>
+          <button class="btn small" data-inv-action="go-bench">OPEN 3D BENCH</button>
         </div>
       </div>
 

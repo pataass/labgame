@@ -10,7 +10,9 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ITEMS } from '../data/catalog.js';
 import { addReagent, analyzeContents, cloneContents } from '../sim/chemistry.js';
+import { canMate, needsAdapter } from './apparatus.js';
 import { createGlassware } from './glassware.js';
+import { seatHeight } from './seating.js';
 import {
   MAT,
   buildReagentBottle,
@@ -25,7 +27,6 @@ import {
 } from './labVisuals.js';
 
 const CENTER = new THREE.Vector2(0, 0);
-const SUPPORT_TOP = { mantle: 0.14, jack: 0.46 };
 const SPEED = 2.15;
 const RADIUS = 0.27;
 const EYE = 1.62;
@@ -325,7 +326,9 @@ export class FirstPersonController {
     if (!this.isLocked || !this.hold) return;
     if (e.button === 0) {
       if (this.hold.kind === 'reagent') {
+        // Only the press itself can place, so a pour that drifts off the vessel never does.
         this.mouseDown = true;
+        if (!this.pourTarget) this.tryPlaceHeld();
       } else {
         this.mouseDown = true;
         this.tryPlaceHeld();
@@ -355,7 +358,7 @@ export class FirstPersonController {
           return;
         }
         if (!box.sealed) {
-          this.game.notify('The box is still open — press [E] on the Packaging Desk to seal it.', 'amber', 'PACKAGING');
+          this.game.notify('The box is still open. Press [E] on the Packaging Desk to seal it.', 'amber', 'PACKAGING');
           return;
         }
         this._placeBoxOnPadAndShip();
@@ -386,6 +389,7 @@ export class FirstPersonController {
     const g = built.group;
     g.traverse((o) => {
       if (o.isMesh) {
+        if (o.name.startsWith('print-')) o.visible = false;
         o.material = MAT.ghost;
         o.castShadow = false;
         o.receiveShadow = false;
@@ -472,6 +476,7 @@ export class FirstPersonController {
     const scale = this._normalizeWrapper(visual, 0.27, 0.68);
     const wrapper = this._makeHeldWrapper(visual, scale);
     this.game.removeInventory(itemId, 1);
+    this.game.state.heldItem = { itemId, contents: null, burette: null };
     this.game.commit();
     const held = {
       kind: 'apparatusItem',
@@ -481,6 +486,7 @@ export class FirstPersonController {
       wrapper,
       ghostVisual: ghost.group,
       ports: built.ports || [],
+      bounds: built.bounds,
       contents: null,
       fromShelf: true,
       viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
@@ -574,12 +580,14 @@ export class FirstPersonController {
     const def = ITEMS[itemId];
     if (!def) return;
     const contents = node.contents ? cloneContents(node.contents) : null;
+    const burette = node.burette ? { ...node.burette } : null;
     const built = createGlassware(def);
     const visual = built.group;
     const ghost = this._ghostForItem(def);
     const scale = this._normalizeWrapper(visual, 0.27, 0.68);
     const wrapper = this._makeHeldWrapper(visual, scale);
     this.apparatus.removeNode(uid, { returnToInventory: false, commit: false });
+    this.game.state.heldItem = { itemId, contents, burette };
     this.apparatus.syncToState(true);
     this.game.emit('change');
     const held = {
@@ -590,11 +598,36 @@ export class FirstPersonController {
       wrapper,
       ghostVisual: ghost.group,
       ports: built.ports || [],
+      bounds: built.bounds,
       contents,
+      burette,
       fromBench: true,
       viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
     };
     this._attachHeld(held);
+  }
+
+  /** Put the saved in-hand item back into the player's hands after a reload. */
+  restoreHeldItem() {
+    const saved = this.game.state.heldItem;
+    const def = saved && ITEMS[saved.itemId];
+    if (!def || this.hold) return;
+    const built = createGlassware(def);
+    const visual = built.group;
+    const scale = this._normalizeWrapper(visual, 0.27, 0.68);
+    this._attachHeld({
+      kind: 'apparatusItem',
+      itemId: saved.itemId,
+      def,
+      visual,
+      wrapper: this._makeHeldWrapper(visual, scale),
+      ghostVisual: this._ghostForItem(def).group,
+      ports: built.ports || [],
+      bounds: built.bounds,
+      contents: saved.contents ? cloneContents(saved.contents) : null,
+      burette: saved.burette ? { ...saved.burette } : null,
+      viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
+    });
   }
 
   /* ================================================================ */
@@ -606,6 +639,7 @@ export class FirstPersonController {
     if (!h) return;
     if (h.kind === 'apparatusItem') {
       this.game.addInventory(h.itemId, 1);
+      this.game.state.heldItem = null;
       if (h.contents && h.contents.volume > 0.5) {
         this.game.notify(
           `${h.contents.volume.toFixed(0)} mL of liquid was discarded returning ${shortName(h.def)} to inventory.`,
@@ -643,12 +677,14 @@ export class FirstPersonController {
           position: t.position.toArray(),
           quaternion: t.quaternion.toArray(),
           contents,
+          burette: h.burette,
         });
         if (!node) {
           this._denyPlacement('Could not place that part.');
           return;
         }
         const conn = this.apparatus.connect(t.node.uid, t.port.id, node.uid, t.myPort.id, { commit: false });
+        this.game.state.heldItem = null;
         this.apparatus.syncToState(true);
         this.game.emit('change');
         if (conn) {
@@ -668,11 +704,14 @@ export class FirstPersonController {
         const node = this.apparatus.createNode(h.itemId, {
           position: t.position.toArray(),
           contents,
+          burette: h.burette,
         });
         if (!node) {
           this._denyPlacement('Could not place that part.');
           return;
         }
+        this.apparatus._fitJacks();
+        this.game.state.heldItem = null;
         this.apparatus.syncToState(true);
         this.game.emit('change');
         const where = t.onSupport ? t.onSupport.def.name : t.surface.label;
@@ -807,8 +846,7 @@ export class FirstPersonController {
     const h = this.hold;
     const node = this.pourTarget;
     if (!h || !node) return;
-    const bb = new THREE.Box3().setFromObject(node.group);
-    this.pourTopY = bb.max.y - 0.015;
+    this.pourTopY = node.group.position.y + node.bounds.max.y - 0.015;
   }
 
   _updateStream(t) {
@@ -879,30 +917,34 @@ export class FirstPersonController {
     const ah = this._apparatusHit();
     if (!ah) return null;
     const node = ah.node;
+    const kind = held.def.kind;
     let best = null;
+    let blocked = false;
+    let tilted = false;
     for (const tp of node.ports) {
       if (this.apparatus.isPortConnected(node.uid, tp.id)) continue;
       for (const hp of held.ports) {
-        if (!this.apparatus.compatiblePorts(hp, tp)) continue;
+        if (hp.size === tp.size && hp.type !== tp.type && needsAdapter(kind, hp, node.kind, tp)) blocked = true;
+        if (!canMate(kind, hp, node.kind, tp)) continue;
+        if (!this.apparatus.snapsUpright(node, tp, held, hp)) {
+          tilted = true;
+          continue;
+        }
         const p = this.apparatus.portWorldPos(node, tp);
         const dist = p.distanceTo(ah.hit.point);
         if (!best || dist < best.dist) best = { tp, hp, dist };
       }
     }
-    if (!best) return null;
-    const targetP = this.apparatus.portWorldPos(node, best.tp);
-    const targetD = this.apparatus.portWorldDir(node, best.tp);
-    const myD = best.hp.localDir.clone().normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(myD, targetD.clone().negate());
-    const myPw = best.hp.localPos.clone().applyQuaternion(q);
-    const pos = targetP.clone().sub(myPw).addScaledVector(targetD, -0.02);
+    if (!best && blocked) return { type: 'blocked', node, text: 'Fit a receiving adapter first, so the flask hangs straight down' };
+    if (!best) return tilted ? { type: 'blocked', node, text: 'A flask would hang at an angle on this joint' } : null;
+    const pose = this.apparatus.previewSnap(node, best.tp, held, best.hp);
     return {
       type: 'snap',
       node,
       port: best.tp,
       myPort: best.hp,
-      position: pos,
-      quaternion: q,
+      position: pose.position,
+      quaternion: pose.quaternion,
     };
   }
 
@@ -935,20 +977,14 @@ export class FirstPersonController {
     const inset = surf.kind === 'pan' ? 0.012 : 0.07;
     let x = clamp(sh.point.x, b.minX + inset, b.maxX - inset);
     let z = clamp(sh.point.z, b.minZ + inset, b.maxZ - inset);
-    let y = surf.y;
+    let y = surf.y - (held.bounds && def?.kind !== 'vessel' ? held.bounds.min.y : 0);
     let onSupport = null;
     if (surf.kind === 'table' && def?.kind === 'vessel') {
-      let best = null;
-      for (const s of this.apparatus.nodes.values()) {
-        if (s.kind !== 'mantle' && s.kind !== 'jack') continue;
-        const d = Math.hypot(s.group.position.x - x, s.group.position.z - z);
-        if (d < 0.36 && (!best || d < best.d)) best = { s, d };
-      }
-      if (best) {
-        onSupport = best.s;
-        x = best.s.group.position.x;
-        z = best.s.group.position.z;
-        y = best.s.group.position.y + SUPPORT_TOP[best.s.kind];
+      onSupport = this.apparatus.freeSupportNear(x, z);
+      if (onSupport) {
+        x = onSupport.group.position.x;
+        z = onSupport.group.position.z;
+        y = onSupport.group.position.y + seatHeight(onSupport.kind, def.id, onSupport.jack?.height);
       }
     }
     return {
@@ -1020,6 +1056,11 @@ export class FirstPersonController {
 
     if (h.kind === 'apparatusItem') {
       const snap = this._computePortSnap(h);
+      if (snap?.type === 'blocked') {
+        this.ghost.visible = false;
+        this._setPrompt({ info: true, text: snap.text });
+        return;
+      }
       if (snap) {
         this.placeTarget = snap;
         this._setGhost(h.ghostVisual, snap.position, snap.quaternion, 1);
@@ -1051,7 +1092,7 @@ export class FirstPersonController {
       if (boxHit && box) {
         if (box.sealed || box.sealing > 0) {
           this.ghost.visible = false;
-          this._setPrompt({ info: true, text: 'Shipping box is sealed — lift it to the Outgoing Pad when ready' });
+          this._setPrompt({ info: true, text: 'Shipping box is sealed. Lift it to the Outgoing Pad when ready' });
         } else if (box.bottleUid) {
           this.ghost.visible = false;
           this._setPrompt({ info: true, text: 'Shipping box already holds a bottle' });

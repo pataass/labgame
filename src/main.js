@@ -46,7 +46,6 @@ const hooks = {
   onChange: () => benchPanel?.refresh(),
 };
 const apparatus = new Apparatus(lab, game, hooks);
-apparatus.loadFromState(game.state.placements, game.state.connections);
 const sim = new ChemistrySim(apparatus, game);
 
 /* ---------------- tab hints ---------------- */
@@ -131,7 +130,7 @@ function fillBottle(bottleUid) {
   }
   const amount = fillBottleFromVessel(vessel.contents, bottle, 250);
   if (amount <= 0.05) {
-    return { ok: false, reason: `${vessel.def.name} is empty — nothing to bottle.` };
+    return { ok: false, reason: `${vessel.def.name} is empty, so there is nothing to bottle.` };
   }
   bottle.filledAt = game.state.clock;
   vessel.analysis = analyzeContents(vessel.contents);
@@ -181,19 +180,27 @@ function shipContract(contractId, bottleUid) {
   const afterIds = game.state.contracts.completed.map((c) => c.id);
   const newlyAvailable = availableContracts(afterIds).filter((c) => !beforeAvailable.includes(c.id));
 
-  game.notify(`Contract #${contractId.slice(1)} shipped — ${formatMoney(contract.reward)} credited.`, 'green', 'PAYMENT');
+  game.notify(`Contract #${contractId.slice(1)} shipped. ${formatMoney(contract.reward)} credited.`, 'green', 'PAYMENT');
   return { ok: true, reward: contract.reward, unlocked, newlyAvailable };
 }
 
 function getTutorialSteps() {
   const nodes = [...apparatus.nodes.values()];
+  // Unpacked bottles leave the inventory, and the wash is used up once it is poured.
+  const hasEthanol = (o) => (o.contents?.ethanol || 0) > 0;
+  const inUse = {
+    bottlePack: () => game.state.bottles.length > 0,
+    ethanol60: () => nodes.some(hasEthanol) || game.state.bottles.some(hasEthanol),
+  };
   const owned = (id) =>
     nodes.some((n) => n.itemId === id) ||
     game.inventoryQty(id) > 0 ||
-    game.state.deliveries.some((d) => d.items.some((i) => i.itemId === id));
+    game.state.heldItem?.itemId === id ||
+    game.state.deliveries.some((d) => d.items.some((i) => i.itemId === id)) ||
+    !!inUse[id]?.();
 
   const c1Done = game.hasCompleted('c1');
-  const kit = ['stillHead', 'liebigCondenser', 'receivingFlask100', 'ethanol60', 'bottlePack'].every(owned) || c1Done;
+  const kit = ['stillHead', 'liebigCondenser', 'receivingAdapter', 'receivingFlask100', 'ethanol60', 'bottlePack'].every(owned) || c1Done;
   const flask = nodes.find((n) => n.itemId === 'rbFlask250' || n.itemId === 'rbFlask500') || null;
   const path = flask ? sim.findDistillPath(flask.uid) : null;
   const assembled = !!(path && path.receiver && path.hasCondenser);
@@ -207,11 +214,11 @@ function getTutorialSteps() {
 
   return [
     { label: 'Seat the 250 mL flask on the heating mantle', done: !!flask },
-    { label: 'Order still head, condenser, receiver, ethanol wash & bottle pack', done: kit },
-    { label: 'Unpack an arriving delivery in Inventory', done: game.state.stats.unpacked > 0 || c1Done },
-    { label: 'Snap flask → still head → condenser → receiver', done: assembled || c1Done },
-    { label: 'Charge the flask with ≥150 mL ethanol wash', done: charged || c1Done },
-    { label: 'Heat the mantle and collect ≥100 mL distillate', done: collected || c1Done },
+    { label: 'Order a still head, condenser, receiving adapter, 100 mL receiver, ethanol wash and bottle pack', done: kit },
+    { label: 'Unpack the delivery in Inventory', done: game.state.stats.unpacked > 0 || c1Done },
+    { label: 'Join flask, still head, condenser, adapter and receiver in that order', done: assembled || c1Done },
+    { label: 'Pour at least 150 mL of ethanol wash into the flask', done: charged || c1Done },
+    { label: 'Heat the mantle and collect at least 100 mL of distillate', done: collected || c1Done },
     { label: 'Fill a shipping bottle and apply a GHS label', done: labeled },
     { label: 'Ship Contract #1 and get paid', done: c1Done },
   ];
@@ -240,14 +247,17 @@ const ctx = {
 };
 
 /* ---------------- UI modules ---------------- */
-benchPanel = new BenchPanel(ctx);
 /* ---------------- physical stations + first-person walk mode ---------------- */
 const stations = createStations(lab, game, apparatus, ctx);
+// The stations come first: glassware saved on the balance needs its pan to stand on.
+apparatus.loadFromState(game.state.placements, game.state.connections);
+benchPanel = new BenchPanel(ctx);
 const fp = new FirstPersonController(lab, game, ctx, stations);
 lab.stations = stations;
 lab.interactables = [];
 ctx.stations = stations;
 ctx.fp = fp;
+fp.restoreHeldItem();
 
 ui.store = createStoreUI(game, ctx);
 ui.inventory = createInventoryUI(game, ctx);
@@ -362,7 +372,7 @@ function doReset() {
   updateHeader();
   updateLiveTexts();
   if (current.view !== 'bench') switchTab(current.view);
-  game.notify('Fresh lab initialized. Starter kit restored and budget reset to $500.', 'amber', 'NEW LAB');
+  game.notify('New lab started with the starter kit and a $500 budget.', 'amber', 'NEW LAB');
 }
 $('btn-reset').addEventListener('click', openResetModal);
 modalRoot.addEventListener('click', (e) => {

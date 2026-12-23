@@ -1,7 +1,7 @@
 import { ITEMS, REAGENT_COMPOSITION, PRODUCTS } from '../data/catalog.js';
 
 export const AMBIENT = 22;
-export const MOLAR_MASS = { ethanol: 46.07, water: 18.015, cuso4: 249.68 };
+export const MOLAR_MASS = { ethanol: 46.07, water: 18.015, cuso4: 249.69 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -14,6 +14,8 @@ export function emptyContents() {
     naoh: 0,
     cuso4: 0,
     salt: 0,
+    distilled: 0, // mL of the ethanol that was distilled in this lab
+    denaturant: 0, // mL of methanol from denatured ethanol
     indicator: false,
     temp: AMBIENT,
     pressure: 0,
@@ -50,7 +52,7 @@ export function computePH(c) {
 }
 
 export function ethanolPurity(c) {
-  const total = c.ethanol + c.water;
+  const total = c.ethanol + c.water + (c.denaturant || 0);
   return total > 1e-9 ? (c.ethanol / total) * 100 : 0;
 }
 
@@ -146,6 +148,7 @@ export function addReagent(c, reagentId, amount, capacity = Infinity) {
 
   if (comp.water) c.water += comp.water * amt;
   if (comp.ethanol) c.ethanol += comp.ethanol * amt;
+  if (comp.denaturant) c.denaturant = (c.denaturant || 0) + comp.denaturant * amt;
   if (comp.hcl) c.hcl += comp.hcl * amt;
   if (comp.naoh) c.naoh += comp.naoh * amt;
   if (comp.cuso4) c.cuso4 += comp.cuso4 * amt;
@@ -177,9 +180,9 @@ export function fillBottleFromVessel(vesselContents, bottle, capacity = 250) {
   const frac = amount / src.volume;
   const out = emptyContents();
   out.volume = amount;
-  for (const key of ['water', 'ethanol', 'hcl', 'naoh', 'cuso4', 'salt']) {
-    out[key] = src[key] * frac;
-    src[key] -= out[key];
+  for (const key of ['water', 'ethanol', 'hcl', 'naoh', 'cuso4', 'salt', 'distilled', 'denaturant']) {
+    out[key] = (src[key] || 0) * frac;
+    src[key] = (src[key] || 0) - out[key];
   }
   out.indicator = !!src.indicator;
   out.temp = AMBIENT;
@@ -213,21 +216,7 @@ export class ChemistrySim {
   }
 
   mantleUnder(node) {
-    if (!node || node.kind !== 'vessel') return null;
-    let best = null;
-    let bestDist = Infinity;
-    for (const m of this.apparatus.nodes.values()) {
-      if (m.kind !== 'mantle') continue;
-      const dx = m.group.position.x - node.group.position.x;
-      const dz = m.group.position.z - node.group.position.z;
-      const dist = Math.hypot(dx, dz);
-      const dy = node.group.position.y - m.group.position.y;
-      if (dist < 0.42 && dy > 0.02 && dy < 0.45 && dist < bestDist) {
-        best = m;
-        bestDist = dist;
-      }
-    }
-    return best;
+    return this.apparatus.mantleUnder(node);
   }
 
   isPortConnected(uidValue, portId) {
@@ -243,6 +232,7 @@ export class ChemistrySim {
       if (!n) continue;
       if (['beaker', 'erlenmeyer', 'receiver', 'burette'].includes(n.kind)) return false;
       if (n.def?.role === 'receiver') return false;
+      if (n.kind === 'vessel' && !n.ports.length) return false; // no joints: open top (beaker)
       if (n.ports.some((p) => !this.isPortConnected(n.uid, p.id))) return false;
     }
     return true;
@@ -321,7 +311,7 @@ export class ChemistrySim {
         const path = this.findDistillPath(node.uid);
         if (path && path.receiver) {
           if (!path.hasCondenser) {
-            this.notice(`no-cond-${node.uid}`, 'Vapours are escaping — add a Liebig condenser between the still head and receiver.', 'red', 'VAPOUR LEAK');
+            this.notice(`no-cond-${node.uid}`, 'Vapours are escaping. Fit a Liebig condenser between the still head and the receiving adapter.', 'red', 'VAPOUR LEAK');
           } else {
             const rec = path.receiver;
             const headspace = rec.capacity - rec.contents.volume;
@@ -331,14 +321,22 @@ export class ChemistrySim {
               const rate = Math.min(2.8, 0.5 + Math.max(0, c.temp - bp) * 1.8);
               let transfer = Math.min(rate * dt, c.volume, headspace);
               const y = vaporEthanolFraction(c, path.hasColumn);
-              let ethOut = Math.min(c.ethanol, transfer * y);
-              let waterOut = Math.min(c.water, transfer - ethOut);
-              transfer = Math.max(0.0001, ethOut + waterOut);
+              // Methanol boils below ethanol, so it leaves the flask 1.5 times as fast.
+              const denaturant = c.denaturant || 0;
+              const k = c.ethanol > 1e-9 ? (1.5 * denaturant) / c.ethanol : 0;
+              const ethOut = Math.min(c.ethanol, (transfer * y) / (1 + k));
+              const denOut = Math.min(denaturant, ethOut * k);
+              const waterOut = Math.min(c.water, transfer - ethOut - denOut);
+              transfer = Math.max(0.0001, ethOut + denOut + waterOut);
+              c.distilled *= c.ethanol > 1e-9 ? Math.max(0, 1 - ethOut / c.ethanol) : 0;
               c.ethanol = Math.max(0, c.ethanol - ethOut);
               c.water = Math.max(0, c.water - waterOut);
+              c.denaturant = denaturant - denOut;
               c.volume = Math.max(0, c.volume - transfer);
               rec.contents.ethanol += ethOut;
+              rec.contents.distilled += ethOut;
               rec.contents.water += waterOut;
+              rec.contents.denaturant = (rec.contents.denaturant || 0) + denOut;
               rec.contents.volume += transfer;
               rec.contents.temp = Math.min(45, rec.contents.temp + 0.4 * dt);
               rec.condensing = true;
@@ -346,7 +344,7 @@ export class ChemistrySim {
             }
           }
         } else {
-          this.notice(`no-path-${node.uid}`, 'Vapours have nowhere to go. Connect a condenser and a receiving flask.', 'amber', 'OPEN APPARATUS');
+          this.notice(`no-path-${node.uid}`, 'Vapours have nowhere to go. Connect a condenser, a receiving adapter and a receiving flask.', 'amber', 'OPEN APPARATUS');
         }
       } else {
         node.boiling = false;
@@ -383,7 +381,7 @@ export class ChemistrySim {
   /* ---------------- burette / titration ---------------- */
   fillBurette(buretteNode) {
     if (this.game.inventoryQty('naoh1m') < 50) {
-      this.game.notify('You need at least 50 mL of 1.0 M NaOH in inventory.', 'amber', 'TITRATION');
+      this.game.notify('The burette takes 50 mL of volumetric 1.0 M NaOH, and the inventory has less than that.', 'amber', 'TITRATION');
       return false;
     }
     if (buretteNode.burette && buretteNode.burette.volume > 1) {
@@ -392,6 +390,7 @@ export class ChemistrySim {
     }
     this.game.removeInventory('naoh1m', 50);
     buretteNode.burette = { volume: 50, naoh: 0.05 };
+    this.apparatus.syncToState(false); // save the charge together with the stock it came from
     this.game.notify('Burette charged with 50 mL of 1.0 M NaOH.', 'cyan', 'TITRATION');
     this.game.commit();
     return true;
@@ -495,6 +494,15 @@ export function validateShipment(contract, bottle) {
 
   if (p.minPurity != null) {
     add('Purity', a.purity >= p.minPurity - 1e-6, `${a.purity.toFixed(1)}% v/v · minimum ${p.minPurity}%`);
+  }
+  if (p.distilledInLab) {
+    // Bottles saved before this was recorded have no figure and are accepted.
+    const share = bottle.contents.distilled == null ? 1 : bottle.contents.distilled / Math.max(1e-9, bottle.contents.ethanol);
+    add('Distilled in this lab', share >= 0.95, share >= 0.95 ? 'Distillation record found' : `${(share * 100).toFixed(0)}% of the ethanol was distilled here · the rest was bought in`);
+  }
+  const denaturant = bottle.contents.denaturant || 0;
+  if (denaturant > 0.01) {
+    add('Free of denaturant', false, `${((denaturant / a.volume) * 100).toFixed(1)}% v/v methanol from denatured ethanol`);
   }
   if (p.concentration != null) {
     const actual = a[`${p.key}Conc`];

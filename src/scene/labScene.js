@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createGlassware, MATERIALS } from './glassware.js';
+import { createGlassware, MATERIALS, setGlassEnvironment } from './glassware.js';
 import { ITEMS } from '../data/catalog.js';
 import { sharedBoxGeo, boxMesh, makeCanvasTexture, MAT } from './labVisuals.js';
 
 const FLOOR_Y = -0.92;
-const CEIL_Y = 2.35;
+const CEIL_Y = 3.5; // clears a full-size fractionating setup on the bench
 const ROOM = { minX: -4.15, maxX: 4.15, minZ: -1.07, maxZ: 4.45 };
 const EYE = 1.62;
 
@@ -116,17 +116,42 @@ function signTexture() {
     ctx.fillStyle = '#e6eef6';
     ctx.fillText('CHEM', 70, 80);
     ctx.fillStyle = '#f59e0b';
-    ctx.fillText('WORKS', 70 + ctx.measureText('CHEM').width, 80);
-    ctx.fillStyle = '#5b6a78';
+    const split = 70 + ctx.measureText('CHEM').width;
+    ctx.fillText('WORKS', split, 80);
+    const x = split + ctx.measureText('WORKS').width + 40;
+    const right = w - 50;
+    ctx.fillStyle = '#8494a4';
     ctx.font = '600 24px Consolas, monospace';
-    ctx.fillText('CONTRACT ANALYTICAL LABORATORY · BAY 01', 540, 66);
+    ctx.fillText('CONTRACT ANALYTICAL LABORATORY', x, 56, right - x);
+    ctx.fillText('BAY 01', x, 106);
     ctx.fillStyle = '#06b6d4';
-    ctx.fillRect(540, 96, 330, 5);
+    ctx.fillRect(x + 100, 104, right - x - 150, 5);
     ctx.fillStyle = '#22d3ee';
     ctx.beginPath();
-    ctx.arc(940, 80, 14, 0, Math.PI * 2);
+    ctx.arc(right - 14, 106, 12, 0, Math.PI * 2);
     ctx.fill();
   });
+}
+
+/** What the glass reflects: a dark room with a few softboxes, for clean narrow highlights. */
+export function glassStudio() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0e11);
+  const panel = (w, h, x, y, z, level) => {
+    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    mat.color.setScalar(level);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    scene.add(m);
+  };
+  // Side strips reflect near the edges of a round piece and leave the printed front clear.
+  panel(1.5, 7, -6, 2, -1.2, 9);
+  panel(0.7, 7, 6.5, 2, -0.6, 7);
+  panel(5, 2.5, 0, 8, 1, 6);
+  panel(1, 5, 4, 1.5, -6, 4);
+  panel(1, 5, -5, 1.5, -5, 4);
+  return scene;
 }
 
 export class LabScene {
@@ -182,6 +207,9 @@ export class LabScene {
     this.scene.environment = this._envRT.texture;
     if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.8;
     if (room.dispose) room.dispose();
+    const studio = glassStudio();
+    this._glassRT = pmrem.fromScene(studio, 0.01);
+    setGlassEnvironment(this._glassRT.texture);
     pmrem.dispose();
   }
 
@@ -309,7 +337,7 @@ export class LabScene {
 
     // wall seams
     const seamMat = new THREE.MeshStandardMaterial({ color: 0x1a222b, roughness: 0.6, metalness: 0.4 });
-    for (const y of [0.25, 1.0, 1.75]) {
+    for (const y of [0.25, 1.0, 1.75, 2.6]) {
       room.add(boxMesh(8.46, 0.015, 0.02, seamMat, 0, y, -1.065));
     }
     for (const x of [-3.2, -2.15, 1.9, 3.2]) {

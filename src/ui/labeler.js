@@ -164,7 +164,7 @@ export function createLabelerUI(game, ctx) {
     if (!Number.isFinite(num) || String(state.value).trim() === '') problems.push(spec.field.toLowerCase());
     if (!state.batchId.trim()) problems.push('batch ID');
     if (problems.length) {
-      game.notify(`Label incomplete — fill in: ${problems.join(', ')}.`, 'amber', 'LABEL PRINTER');
+      game.notify(`The label is incomplete. Fill in: ${problems.join(', ')}.`, 'amber', 'LABEL PRINTER');
       return;
     }
     bottle.label = {
@@ -239,10 +239,10 @@ export function createLabelerUI(game, ctx) {
     const bottle = ensureBottle();
     if (!bottle) {
       root.innerHTML = `<div class="scroll-view">
-        <div class="page-head"><div><h1 class="page-title">GHS LABEL <em>PRINTER</em></h1><div class="page-sub">Compose the label, verify it, then apply it.</div></div></div>
+        <div class="page-head"><div><h1 class="page-title">GHS LABEL <em>PRINTER</em></h1><div class="page-sub">Fill in the label, check it, then apply it.</div></div></div>
         <div class="panel-block" style="max-width:620px"><div class="panel-body" style="padding:28px;text-align:center">
           <div class="mono amber" style="font-size:13px;letter-spacing:.1em;margin-bottom:8px">NO FILLED BOTTLES</div>
-          <div class="small muted" style="line-height:1.7">Fill a shipping bottle from a vessel on the bench, then come back here to print its GHS label.<br/>1. Select a vessel with product on the 3D Bench.<br/>2. Fill an amber bottle in Inventory.<br/>3. Compose and apply the label.</div>
+          <div class="small muted" style="line-height:1.7">Fill a shipping bottle from a vessel on the bench, then come back here to print its GHS label.<br/>1. Select a vessel with product on the 3D Bench.<br/>2. Fill an amber bottle in Inventory.<br/>3. Fill in and apply the label.</div>
           <div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn cyan" data-label-action="go-bench">OPEN 3D BENCH</button><button class="btn" data-label-action="go-inventory">OPEN INVENTORY</button></div>
         </div></div>
       </div>`;
@@ -261,7 +261,7 @@ export function createLabelerUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">GHS LABEL <em>PRINTER</em></h1>
-          <div class="page-sub">Compose the label, verify it against the contents, then apply it.</div>
+          <div class="page-sub">Fill in the label, check it against the measured contents, then apply it.</div>
         </div>
         <div class="mono tiny dim">Shipping validates name, formula, value, hazards and batch ID.</div>
       </div>
@@ -316,7 +316,7 @@ export function createLabelerUI(game, ctx) {
                   ${diamondHTML(g.code)}<span class="hazard-name">${esc(g.name)}</span>
                 </button>`).join('')}
               </div>
-              <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Supplier catalog cards list the hazards of each reagent. Only pictograms that truly apply belong on the label — extra diamonds fail inspection just like missing ones.</div>
+              <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each work order lists the pictograms it requires. Extra pictograms fail the inspection just like missing ones.</div>
             </div>
           </div>
         </div>
@@ -348,10 +348,10 @@ export function createLabelerUI(game, ctx) {
             <div class="panel-head"><span class="panel-title">INSPECTION CRITERIA</span></div>
             <div class="panel-body">
               <div class="check-list">
-                <div class="check"><span class="ck">✓</span><span><b>Identity</b> — name and formula must match the product ordered.</span></div>
-                <div class="check"><span class="ck">✓</span><span><b>Declared value</b> — must match the bottle's measured ${esc(spec.field.toLowerCase())} (${esc(spec.unit)}).</span></div>
-                <div class="check"><span class="ck">✓</span><span><b>Hazard pictograms</b> — must be exactly the set required for this product.</span></div>
-                <div class="check"><span class="ck">✓</span><span><b>Batch ID</b> — present and legible.</span></div>
+                <div class="check"><span class="ck">✓</span><span><b>Identity:</b> name and formula must match the product ordered.</span></div>
+                <div class="check"><span class="ck">✓</span><span><b>Declared value:</b> must match the bottle's measured ${esc(spec.field.toLowerCase())} (${esc(spec.unit)}).</span></div>
+                <div class="check"><span class="ck">✓</span><span><b>Hazard pictograms:</b> must be exactly the set required for this product.</span></div>
+                <div class="check"><span class="ck">✓</span><span><b>Batch ID:</b> present and legible.</span></div>
               </div>
               ${matchingOrders.length ? `<div style="margin-top:12px"><div class="mono tiny amber" style="letter-spacing:.1em;margin-bottom:5px">ACTIVE ORDERS FOR THIS PRODUCT</div>${matchingOrders.map((c) => {
                 const p = c.product;

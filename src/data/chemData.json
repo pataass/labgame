@@ -1,0 +1,133 @@
+{
+  "ethanol": {
+    "cid": 702,
+    "name": "Ethanol",
+    "formula": "C₂H₅OH",
+    "cas": "64-17-5",
+    "density": "0.7893 g/cm³ at 20 °C",
+    "boiling": "78.24 °C",
+    "melting": "−114.14 °C",
+    "signal": "Danger",
+    "ghs": [
+      "GHS02"
+    ],
+    "hazards": [
+      "H225: Highly Flammable liquid and vapor"
+    ],
+    "storage": "Keep tightly closed, cool and away from flame.",
+    "molarMass": 46.07
+  },
+  "water": {
+    "cid": 962,
+    "name": "Water",
+    "formula": "H₂O",
+    "cas": "7732-18-5",
+    "density": "1.000 g/mL at 3.98 °C",
+    "boiling": "99.974 °C",
+    "melting": "0 °C",
+    "signal": "",
+    "ghs": [],
+    "hazards": [
+      "Not classified as hazardous in 99.5% of the reports to ECHA"
+    ],
+    "storage": "No special storage conditions listed.",
+    "molarMass": 18.015
+  },
+  "hcl": {
+    "cid": 313,
+    "name": "Hydrogen chloride",
+    "formula": "HCl",
+    "cas": "7647-01-0",
+    "density": "1.639 g/L (gas)",
+    "boiling": "−85.05 °C",
+    "melting": "−114.22 °C",
+    "signal": "Danger",
+    "ghs": [
+      "GHS05",
+      "GHS06"
+    ],
+    "hazards": [
+      "H314: Causes severe skin burns and eye damage",
+      "H331: Toxic if inhaled"
+    ],
+    "storage": "Store in cool, dry, well-ventilated location. Separate from oxidizing materials, organic materials, and alkalies.",
+    "molarMass": 36.46
+  },
+  "naoh": {
+    "cid": 14798,
+    "name": "Sodium hydroxide",
+    "formula": "NaOH",
+    "cas": "1310-73-2",
+    "density": "2.13 g/cm³ at 25 °C",
+    "boiling": "1388 °C",
+    "melting": "323 °C",
+    "signal": "Danger",
+    "ghs": [
+      "GHS05"
+    ],
+    "hazards": [
+      "H314: Causes severe skin burns and eye damage"
+    ],
+    "storage": "Volumetric sodium hydroxide soln used in laboratory must be protected from air to avoid formation of carbonate.",
+    "molarMass": 39.997
+  },
+  "cuso4": {
+    "cid": 24463,
+    "name": "Copper(II) sulfate pentahydrate",
+    "formula": "CuSO₄·5H₂O",
+    "cas": "7758-99-8",
+    "density": "2.286 at 15.6 °C / 4 °C",
+    "boiling": "decomposes above 150 °C (−5 H₂O)",
+    "melting": "decomposes above 110 °C",
+    "signal": "Danger",
+    "ghs": [
+      "GHS05",
+      "GHS07",
+      "GHS09"
+    ],
+    "hazards": [
+      "H302: Harmful if swallowed",
+      "H318: Causes serious eye damage",
+      "H400: Very toxic to aquatic life",
+      "H410: Very toxic to aquatic life with long lasting effects"
+    ],
+    "storage": "Well closed. Store only in original container.",
+    "molarMass": 249.69
+  },
+  "phenolphthalein": {
+    "cid": 4764,
+    "name": "Phenolphthalein",
+    "formula": "C₂₀H₁₄O₄",
+    "cas": "77-09-8",
+    "density": "1.277 at 32 °C",
+    "boiling": "not listed",
+    "melting": "262.5 °C",
+    "signal": "Danger",
+    "ghs": [
+      "GHS08"
+    ],
+    "hazards": [
+      "H341: Suspected of causing genetic defects",
+      "H350: May cause cancer",
+      "H361f: Suspected of damaging fertility"
+    ],
+    "storage": "P405: Store locked up.",
+    "molarMass": 318.3
+  },
+  "nacl": {
+    "cid": 5234,
+    "name": "Sodium chloride",
+    "formula": "NaCl",
+    "cas": "7647-14-5",
+    "density": "2.17 at 25 °C / 4 °C",
+    "boiling": "1465 °C",
+    "melting": "800.7 °C",
+    "signal": "",
+    "ghs": [],
+    "hazards": [
+      "Not classified as hazardous in 89.2% of the reports to ECHA"
+    ],
+    "storage": "Keep container tightly closed in a dry and well-ventilated place.",
+    "molarMass": 58.44
+  }
+}

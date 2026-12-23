@@ -176,7 +176,7 @@ function drawTag(ctx, W, H, text, sub, accent = '#22d3ee') {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '700 26px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(text, W / 2, H / 2 - (sub ? 8 : 0));
+  ctx.fillText(text, W / 2, H / 2 - (sub ? 8 : 0), W - 16);
   if (sub) {
     ctx.font = '600 17px Consolas, monospace';
     ctx.fillStyle = '#475569';
@@ -292,7 +292,7 @@ export function createStations(lab, game, apparatus, ctx) {
           game.notify('Analytical balance tared to 0.00 g.', 'cyan', 'BALANCE');
         } else {
           balanceState.tare = 0;
-          game.notify('Analytical balance zeroed — place a vessel on the pan.', 'cyan', 'BALANCE');
+          game.notify('Analytical balance zeroed. Place a vessel on the pan.', 'cyan', 'BALANCE');
         }
         balanceState.force = true;
       },
@@ -422,7 +422,7 @@ export function createStations(lab, game, apparatus, ctx) {
       use: () => {
         uvState.lidOpen = !uvState.lidOpen;
         uvState.force = true;
-        if (uvState.lidOpen) game.notify('UV-Vis sample lid open — position a vessel at the sample port.', 'cyan', 'UV-VIS');
+        if (uvState.lidOpen) game.notify('UV-Vis sample lid open. Position a vessel at the sample port.', 'cyan', 'UV-VIS');
       },
     };
     g.userData.interact = desc;
@@ -538,17 +538,21 @@ export function createStations(lab, game, apparatus, ctx) {
       if (def.category === 'glassware' || def.category === 'hardware') equip.push(e);
       else if (def.kind === 'reagent') reagents.push(e);
     }
-    // equipment on top + bottom boards, reagents on the middle board (overflow fills remaining)
-    const order = [];
-    for (let i = 0; i < 5; i++) order.push({ slot: i, type: 'equip' });
-    for (let i = 5; i < 10; i++) order.push({ slot: i, type: 'reagent' });
-    for (let i = 10; i < 15; i++) order.push({ slot: i, type: 'equip' });
-    let eq = 0;
-    let rg = 0;
-    for (const plan of order) {
-      const entry = plan.type === 'equip' ? equip[eq++] : reagents[rg++];
-      if (!entry) continue;
-      const slot = SHELF_SLOTS[plan.slot];
+    // Equipment on the top and bottom boards, reagents on the middle one. With more
+    // than five reagents the bottles stand twice as close; the rest takes free slots.
+    const middle = SHELF_SLOTS.slice(5, 10);
+    const close = Array.from({ length: 10 }, (_, i) => ({ ...middle[0], z: -0.77 + i * 0.149 }));
+    const equipSlots = [...SHELF_SLOTS.slice(0, 5), ...SHELF_SLOTS.slice(10)];
+    const reagentSlots = reagents.length > 5 ? close : middle;
+    const plans = [
+      ...equip.map((entry, i) => ({ entry, type: 'equip', at: equipSlots[i] })),
+      ...reagents.map((entry, i) => ({ entry, type: 'reagent', at: reagentSlots[i] })),
+    ];
+    const free = [...equipSlots.slice(equip.length), ...reagentSlots.slice(reagents.length)];
+    for (const plan of plans) {
+      const entry = plan.entry;
+      const slot = plan.at || free.shift();
+      if (!slot) continue;
       const def = ITEMS[entry.itemId];
       if (!def) continue;
       const isReagent = plan.type !== 'equip';
@@ -562,7 +566,6 @@ export function createStations(lab, game, apparatus, ctx) {
         vis.scale.setScalar(0.92);
         holder.add(vis);
         outline = edgesOutline(0.15, 0.31, 0.15, 0.155);
-        holder.add(tagPlane(def.id, shortName(def), `${entry.qty.toFixed(0)} ${def.unit || 'mL'}`));
       } else {
         const built = createGlassware(def);
         const vis = built.group;
@@ -574,22 +577,21 @@ export function createStations(lab, game, apparatus, ctx) {
         vis.position.y = -bb.min.y * s;
         vis.rotation.y = Math.PI / 2;
         vis.traverse((o) => {
-          if (o.isMesh) o.castShadow = true;
+          if (o.isMesh) o.castShadow = !o.material.transparent; // as on the bench
         });
         holder.add(vis);
         const hh = Math.max(0.14, size.y * s + 0.05);
         outline = edgesOutline(Math.max(0.18, size.z * s + 0.07), hh, Math.max(0.18, size.x * s + 0.07), hh / 2);
-        holder.add(tagPlane(def.id, shortName(def), `${entry.qty} in stock`));
       }
       shelfSlotsGroup.add(holder);
-      shelfSlotsGroup.add(tagPlaneToBoard(def, entry, slot));
-      // place tag on the shelf lip at the slot z
-      const tag = shelfSlotsGroup.children[shelfSlotsGroup.children.length - 1];
-      tag.position.set(-3.692, slot.y + 0.205, slot.z);
+      // one tag per item, standing on the front edge of the board
+      const tag = tagPlane(def.id, shortName(def), isReagent ? `${entry.qty.toFixed(0)} ${def.unit || 'mL'}` : `${entry.qty} in stock`);
+      tag.position.set(-3.692, slot.y + 0.026, slot.z);
       tag.scale.setScalar(0.78);
+      shelfSlotsGroup.add(tag);
 
       const desc = {
-        id: `shelf-${plan.slot}-${entry.itemId}`,
+        id: `shelf-${entry.itemId}`,
         kind: 'shelfItem',
         itemKind,
         itemId: entry.itemId,
@@ -605,9 +607,6 @@ export function createStations(lab, game, apparatus, ctx) {
       outline.material.opacity = 0;
       shelfSlots.push({ holder, outline, desc, baseY: holder.position.y, baseScale: 1 });
     }
-  }
-  function tagPlaneToBoard(def, entry, slot) {
-    return tagPlane(`shelf-${slot.z}`, shortName(def), entry.qty > 1 || def.kind === 'reagent' ? `×${Math.round(entry.qty)}` : '');
   }
 
   /* ================================================================ */
@@ -968,7 +967,7 @@ export function createStations(lab, game, apparatus, ctx) {
     b.outline.material.opacity = 0;
     if (b.onPad) {
       game.notify(
-        b.sealed ? 'Sealed parcel on the Outgoing Pad — press [E] to ship it.' : 'Shipping box placed on the Outgoing Pad.',
+        b.sealed ? 'Sealed parcel on the Outgoing Pad. Press [E] to ship it.' : 'Shipping box placed on the Outgoing Pad.',
         'amber',
         'PACKAGING'
       );
@@ -1024,7 +1023,7 @@ export function createStations(lab, game, apparatus, ctx) {
       let reason = 'Accept a matching contract in Contracts before shipping this parcel.';
       if (firstFail) {
         const fail = firstFail.res.checks.find((c) => !c.pass);
-        reason = `Contract #${firstFail.contract.id.slice(1)} inspection failed — ${fail ? `${fail.label}: ${fail.detail}` : 'bottle does not meet the specification'}`;
+        reason = `Contract #${firstFail.contract.id.slice(1)} inspection failed. ${fail ? `${fail.label}: ${fail.detail}` : 'The bottle does not meet the specification.'}`;
       }
       game.notify(reason, 'red', 'SHIPPING REJECTED');
       return false;
@@ -1035,7 +1034,7 @@ export function createStations(lab, game, apparatus, ctx) {
       return false;
     }
     game.notify(
-      `Parcel dispatched to ${chosen.company} — ${formatMoney(out.reward)} credited to the lab budget.`,
+      `Parcel dispatched to ${chosen.company}. ${formatMoney(out.reward)} credited to the lab budget.`,
       'green',
       'PAYMENT'
     );
@@ -1201,7 +1200,7 @@ export function createStations(lab, game, apparatus, ctx) {
       p.calT = Math.max(0, p.calT - dt);
       if (p.calT === 0) {
         p.calibrated = true;
-        game.notify('pH meter calibrated. Probe slope 99.4% — ready for measurement.', 'green', 'pH METER');
+        game.notify('pH meter calibrated. Probe slope 99.4%, ready for measurement.', 'green', 'pH METER');
       }
     }
     const vessel = findNearestVessel(p.probePoint, 0.25);
@@ -1353,6 +1352,18 @@ export function createStations(lab, game, apparatus, ctx) {
 
   function updateBox(dt, t) {
     const b = boxState;
+    // the bottle was shipped or discarded from the UI: reopen the box where it is (even in hand)
+    if (b.bottleUid && !b.shipping && !game.getBottle(b.bottleUid)) {
+      b.bottleUid = null;
+      b.sealed = false;
+      b.sealing = 0;
+      b.flapProgress = 1;
+      b.tapeK = 0;
+      b.built.tape.visible = false;
+      b.built.tapeSide.visible = false;
+      setBoxFlapProgress(b.built, 1);
+      rebuildBoxBottleVisual();
+    }
     // keep the bottle visuals in sync with labels applied through the overlays
     if (b.bottleUid && !b.sealed) {
       const bottle = game.getBottle(b.bottleUid);

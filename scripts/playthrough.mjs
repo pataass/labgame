@@ -19,7 +19,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 const errors = [];
 page.on('console', (msg) => {
-  if (msg.type() === 'error') errors.push(`[console.error] ${msg.text()}`);
+  if (['error', 'warn', 'warning'].includes(msg.type())) errors.push(`[console.${msg.type()}] ${msg.text()}`);
 });
 page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}\n${err.stack || ''}`));
 page.on('requestfailed', (req) => errors.push(`[requestfailed] ${req.url()} ${req.failure()?.errorText}`));
@@ -214,16 +214,18 @@ try {
     const T = window.T, a = window.CHEMWORKS.apparatus;
     T.accept('c1');
     T.buy([
-      { itemId: 'stillHead', qty: 1 }, { itemId: 'liebigCondenser', qty: 1 }, { itemId: 'receivingFlask100', qty: 1 },
+      { itemId: 'stillHead', qty: 1 }, { itemId: 'liebigCondenser', qty: 1 }, { itemId: 'receivingAdapter', qty: 1 }, { itemId: 'receivingFlask100', qty: 1 },
       { itemId: 'ethanol60', qty: 1 }, { itemId: 'bottlePack', qty: 1 },
     ]);
     const flask = T.node('rbFlask250');
     const head = T.place('stillHead');
     const cond = T.place('liebigCondenser');
+    const adapter = T.place('receivingAdapter');
     const recv = T.place('receivingFlask100');
     T.connect(flask.uid, 'socket', head.uid, 'cone-bottom');
     T.connect(head.uid, 'cone-side', cond.uid, 'socket-in');
-    T.connect(cond.uid, 'cone-out', recv.uid, 'socket');
+    T.connect(cond.uid, 'cone-out', adapter.uid, 'socket-in');
+    T.connect(adapter.uid, 'cone-out', recv.uid, 'socket');
     a.select(flask.uid);
     T.add('ethanol60', 200);
     const mantle = T.node('heatingMantle');
@@ -333,18 +335,22 @@ try {
     const jack = T.place('labJack');
     const col = T.place('vigreuxColumn');
     const recv = T.place('receivingFlask250');
-    // reuse the still head + condenser from the c1 apparatus
+    // reuse the still head, condenser and adapter from the c1 apparatus
     const head = T.node('stillHead');
     const cond = T.node('liebigCondenser');
+    const adapter = T.node('receivingAdapter');
+    a.disconnectNode(adapter.uid, { commit: false });
     a.disconnectNode(head.uid, { commit: false });
     a.disconnectNode(cond.uid, { commit: false });
-    flask.group.position.set(mantle.group.position.x, 0.14, mantle.group.position.z);
+    a._seatOn(flask, mantle);
     T.connect(flask.uid, 'socket', col.uid, 'cone-bottom');
     T.connect(col.uid, 'socket-top', head.uid, 'cone-bottom');
     T.connect(head.uid, 'cone-side', cond.uid, 'socket-in');
-    T.connect(cond.uid, 'cone-out', recv.uid, 'socket');
-    // park the lab jack under the receiver
-    jack.group.position.set(recv.group.position.x, 0, recv.group.position.z);
+    T.connect(cond.uid, 'cone-out', adapter.uid, 'socket-in');
+    T.connect(adapter.uid, 'cone-out', recv.uid, 'socket');
+    // slide the lab jack under the receiver and let go, as a drag on the bench does
+    jack.group.position.set(recv.group.position.x + 0.05, 0, recv.group.position.z);
+    a._settleAssembly(jack.uid);
     a.select(flask.uid);
     T.add('ethanol60', 400);
     const pos = (n) => n.group.position.toArray().map((v) => +v.toFixed(3));

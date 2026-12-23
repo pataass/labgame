@@ -11,7 +11,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 const logs = [];
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
+page.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) logs.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message + '\n' + (e.stack || '')));
 
 const ev = (fn, arg) => page.evaluate(fn, arg);
@@ -87,7 +87,7 @@ try {
   console.log('1) click enter → locked:', s.locked, '| lockEl:', s.lockEl);
   const realLock = s.locked && s.lockEl;
   await ensureLocked();
-  await aim([0.25, 0.70, 2.75], [-0.62, 0.5, 0.08]);
+  await aim([0.25, 0.70, 2.75], [-0.62, 0.78, 0.08]);
   s = await state();
   console.log('2) aim flask → prompt:', JSON.stringify(s.prompt), '| show:', s.promptShow);
   await page.screenshot({ path: path.join(SHOTS, 'fp-01-aim-flask.png') });
@@ -122,7 +122,7 @@ try {
   await ev(() => window.CHEMWORKS.fp.pickupInventoryItem('stillHead'));
   await sleep(200);
   const flaskPos = (await state()).nodes.find((n) => n.item === 'rbFlask250').pos;
-  await aim([0.25, 0.70, 2.75], [flaskPos[0], flaskPos[1] + 0.26, flaskPos[2]]);
+  await aim([0.25, 0.70, 2.75], [flaskPos[0], flaskPos[1] + 0.3, flaskPos[2]]);
   s = await state();
   console.log('6) aim flask holding still head → place:', JSON.stringify(s.place), '| prompt:', JSON.stringify(s.prompt), '| ghost:', s.ghost);
   await page.screenshot({ path: path.join(SHOTS, 'fp-04-snap-ghost.png') });

@@ -13,7 +13,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 const errors = [];
-page.on('console', (m) => { if (m.type() === 'error') errors.push('[console.error] ' + m.text()); });
+page.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) errors.push(`[console.${m.type()}] ` + m.text()); });
 page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,14 +75,15 @@ try {
   const ids = await page.evaluate(() => {
     const c = window.CHEMWORKS, g = c.game, a = c.apparatus;
     g.state.clock += 0;
-    for (const it of [{ itemId: 'stillHead', qty: 1 }, { itemId: 'liebigCondenser', qty: 1 }, { itemId: 'receivingFlask100', qty: 1 }]) {
+    for (const it of [{ itemId: 'stillHead', qty: 1 }, { itemId: 'liebigCondenser', qty: 1 }, { itemId: 'receivingAdapter', qty: 1 }, { itemId: 'receivingFlask100', qty: 1 }]) {
       g.addInventory(it.itemId, it.qty);
     }
     const head = a.placeFromInventory('stillHead');
     const cond = a.placeFromInventory('liebigCondenser');
+    const adapter = a.placeFromInventory('receivingAdapter');
     const recv = a.placeFromInventory('receivingFlask100');
     a.select(null);
-    return { flask: 'node-flask-1', head: head.uid, cond: cond.uid, recv: recv.uid };
+    return { flask: 'node-flask-1', head: head.uid, cond: cond.uid, adapter: adapter.uid, recv: recv.uid };
   });
   await sleep(300);
   console.log('IDS', JSON.stringify(ids));
@@ -105,13 +106,20 @@ try {
   s = await state();
   console.log('4) after clicking condenser socket-in → conns =', JSON.stringify(s.conns));
 
-  // 5) select condenser, click receiver socket → snaps
-  await clickAt(await nodeBodyScreen(ids.cond, 0.02));
+  // 5) select condenser, click adapter socket → snaps; then adapter → receiver
+  await clickAt(await nodeBodyScreen(ids.cond, 0));
   s = await state();
   console.log('5) after clicking condenser body → selected =', s.selected, s.selected === ids.cond ? 'OK' : 'FAIL');
+  await clickAt(await portScreen(ids.adapter, 'socket-in'));
+  s = await state();
+  console.log('6a) after clicking adapter socket-in → conns =', JSON.stringify(s.conns));
+  await clickAt(await nodeBodyScreen(ids.adapter, 0.3));
+  s = await state();
+  console.log('6b) after clicking adapter body → selected =', s.selected, s.selected === ids.adapter ? 'OK' : 'FAIL');
   await clickAt(await portScreen(ids.recv, 'socket'));
   s = await state();
-  console.log('6) after clicking receiver socket → conns =', JSON.stringify(s.conns));
+  console.log('6c) after clicking receiver socket → conns =', JSON.stringify(s.conns), s.conns.length === 4 ? 'OK' : 'FAIL');
+  if (s.conns.length !== 4) errors.push(`[test] expected 4 joints, got ${s.conns.length}`);
   await page.screenshot({ path: path.join(SHOTS, '30-pointer-assembled.png') });
 
   // 7) click empty bench → deselect
@@ -136,6 +144,7 @@ try {
   const after = s.nodes.find((n) => n.item === 'heatingMantle').pos;
   const flaskAfter = s.nodes.find((n) => n.uid === ids.flask).pos;
   console.log('8) drag assembly: mantle', JSON.stringify(before), '→', JSON.stringify(after), '| flask', JSON.stringify(flaskAfter), '| conns kept:', s.conns.length);
+  if (after[0] - before[0] < 0.05) errors.push('[test] dragging the flask did not move the mantle');
   await page.screenshot({ path: path.join(SHOTS, '31-pointer-dragged.png') });
 
   // 9) orbit with drag on empty space should still work (controls enabled after drag)

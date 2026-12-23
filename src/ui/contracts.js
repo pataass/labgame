@@ -1,6 +1,7 @@
 import { CONTRACTS, CONTRACT_ORDER, contractRequirements } from '../data/contracts.js';
 import { validateShipment, analyzeContents } from '../sim/chemistry.js';
 import { formatMoney } from '../state.js';
+import { openSubstanceSheet } from './dataSheet.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,7 +73,9 @@ export function createContractsUI(game, ctx) {
     if (!btn) return;
     const action = btn.dataset.contractAction;
     const id = btn.dataset.id;
-    if (action === 'accept') {
+    if (action === 'sheet') {
+      openSubstanceSheet(CONTRACTS[id].product.key);
+    } else if (action === 'accept') {
       const failedIdx = game.state.contracts.failed.findIndex((f) => f.id === id);
       if (failedIdx >= 0) game.state.contracts.failed.splice(failedIdx, 1);
       game.acceptContract(CONTRACTS[id]);
@@ -86,7 +89,7 @@ export function createContractsUI(game, ctx) {
       }
       const result = validateShipment(contract, bottle);
       const rows = result.checks
-        .map((c) => `<div class="check ${c.pass ? '' : 'fail'}"><span class="${c.pass ? 'ck' : 'cx'}">${c.pass ? '✓' : '✗'}</span><span><b>${esc(c.label)}</b> — ${esc(c.detail)}</span></div>`)
+        .map((c) => `<div class="check ${c.pass ? '' : 'fail'}"><span class="${c.pass ? 'ck' : 'cx'}">${c.pass ? '✓' : '✗'}</span><span><b>${esc(c.label)}:</b> ${esc(c.detail)}</span></div>`)
         .join('');
       if (result.ok) {
         openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · PASSED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
@@ -99,7 +102,7 @@ export function createContractsUI(game, ctx) {
         openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · REJECTED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
           <div class="modal-body">
             <div class="check-list">${rows}</div>
-            <div style="margin-top:14px" class="muted">The client would reject this bottle. Fix the failing items and inspect again — nothing has been shipped.</div>
+            <div style="margin-top:14px" class="muted">The client would reject this bottle. Nothing has been shipped. Fix the failing items and inspect it again.</div>
           </div>
           <div class="modal-foot"><button class="btn primary" data-modal-action="close">BACK TO LAB</button></div>`);
       }
@@ -116,7 +119,7 @@ export function createContractsUI(game, ctx) {
     shipSel[active.id] = chosen;
     const options = labeled.length
       ? labeled.map((b) => `<option value="${esc(b.uid)}" ${b.uid === chosen ? 'selected' : ''}>${esc(bottleSummary(b))} · ${esc(b.label.batchId)}</option>`).join('')
-      : `<option value="">— no labelled bottles —</option>`;
+      : `<option value="">No labelled bottles</option>`;
     return `<div class="contract-card active">
       <div class="row" style="justify-content:space-between">
         <span class="contract-company">#${contract.id.slice(1)} · ${esc(contract.company)}</span>
@@ -125,13 +128,14 @@ export function createContractsUI(game, ctx) {
       <div class="contract-title">${esc(contract.title)}</div>
       <div class="contract-brief">${esc(contract.brief)}</div>
       <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="req-chip">${esc(r)}</span>`).join('')}</div>
+      <div><button class="btn small" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button></div>
       <details>
         <summary class="mono tiny dim" style="cursor:pointer;letter-spacing:.08em">LAB NOTES (${contract.steps.length} steps)</summary>
         <ol class="small muted" style="margin:8px 0 0;padding-left:18px;line-height:1.6">${contract.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       </details>
       <div class="ship-box">
         <label class="field">SELECT LABELLED BOTTLE</label>
-        <select data-ship-select="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>${options}</select>
+        <select aria-label="Labelled bottle" data-ship-select="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>${options}</select>
         <button class="btn primary block" data-contract-action="validate" data-id="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>VALIDATE &amp; SHIP · +${formatMoney(contract.reward)}</button>
         ${labeled.length ? '' : '<div class="mono tiny dim" style="text-align:center">Fill a shipping bottle and apply a GHS label first.</div>'}
       </div>
@@ -151,6 +155,7 @@ export function createContractsUI(game, ctx) {
       ${failed ? '<div class="mono tiny red">Previous attempt expired. Re-accept for a fresh deadline.</div>' : ''}
       <div class="contract-foot">
         <span class="reward">+${formatMoney(contract.reward)}</span>
+        <button class="btn" style="margin-left:auto" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button>
         <button class="btn ${failed ? 'cyan' : 'primary'}" data-contract-action="accept" data-id="${esc(contract.id)}">${failed ? 'RE-ACCEPT CONTRACT' : 'ACCEPT CONTRACT'}</button>
       </div>
     </div>`;
@@ -197,10 +202,10 @@ export function createContractsUI(game, ctx) {
       </div>
 
       <div class="section-title">ACTIVE CONTRACTS</div>
-      ${active ? `<div class="contract-grid" style="margin-bottom:20px">${active}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No active contracts. Accept one below to start its deadline — the lab clock is always running (1 real second = 1 lab minute).</div>`}
+      ${active ? `<div class="contract-grid" style="margin-bottom:20px">${active}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No active contracts. Accept one below to start its deadline. The lab clock always runs: 1 real second is 1 lab minute.</div>`}
 
       <div class="section-title">AVAILABLE CONTRACTS</div>
-      ${available ? `<div class="contract-grid" style="margin-bottom:20px">${available}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">Nothing new right now. Complete active contracts to unlock follow-up work.</div>`}
+      ${available ? `<div class="contract-grid" style="margin-bottom:20px">${available}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No new contracts. Complete the active ones to unlock follow-up work.</div>`}
 
       ${locked ? `<div class="section-title">LOCKED · FOLLOW-UP WORK</div><div class="contract-grid" style="margin-bottom:20px">${locked}</div>` : ''}
 

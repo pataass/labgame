@@ -27,7 +27,7 @@ Progress is saved automatically to `localStorage` (`chemworks.save.v1`). **NEW L
 6. **Contracts → VALIDATE & SHIP** – inspection runs nine checks (identity, volume, assay, label present, name, formula, declared value, hazard set, batch ID). Passing pays the reward and unlocks new glassware and orders.
 
 ### Starter kit
-$500 budget, a 250 mL round-bottom flask seated on a heating mantle, a 250 mL Erlenmeyer flask and 2000 mL distilled water. Contract #1 requires ordering a distillation still head, Liebig condenser, 100 mL receiving flask, ethanol wash and shipping bottles.
+$500 budget, a 250 mL round-bottom flask seated on a heating mantle, a 250 mL Erlenmeyer flask and 2000 mL distilled water. Contract #1 requires ordering a distillation still head, Liebig condenser, receiving adapter, 100 mL receiving flask, ethanol wash and shipping bottles.
 
 ### Contracts
 | # | Client | Product | Unlocks |

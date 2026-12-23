@@ -427,14 +427,14 @@ function reagentLabelTexture(def) {
     date: 'SUPPLIER',
     hazards: def.ghs || [],
     warning: 'Supplier stock reagent. Read the SDS and wear PPE before handling.',
-    brand: def.brand ? `CHEMWORKS · ${String(def.brand).toUpperCase()}` : 'CHEMWORKS LABS',
+    brand: def.supplier ? def.supplier.toUpperCase() : 'CHEMWORKS LABS',
   });
   reagentLabelCache.set(def.id, tex);
   return tex;
 }
 
 export function reagentColor(def) {
-  return REAGENT_COLORS[def.id] ?? 0x9fd8ff;
+  return REAGENT_COLORS[def.family || def.id] ?? 0x9fd8ff;
 }
 
 /**
@@ -782,6 +782,7 @@ export function createScreen({ width = 256, height = 160, planeW = 0.24, planeH 
 
 export function shortName(def) {
   if (!def) return 'Item';
+  if (def.short) return def.short;
   const name = def.name;
   let m = name.match(/^(Round-bottom flask|Receiving flask|Erlenmeyer flask|Beaker),\s*(\d+)\s*mL/i);
   if (m) {
