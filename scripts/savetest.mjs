@@ -1,10 +1,10 @@
 // Unreadable saves must survive, and the UV-Vis must read concentration, not volume.
-// Usage: node scripts/savetest.mjs [url]
+// Usage: node scripts/savetest.mjs [url]   (set CHROME_PATH if Chrome is not in the Windows default folder)
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const KEY = 'chemworks.save.v1';
 const SHOTS = path.resolve('scripts/shots');
 
@@ -14,6 +14,14 @@ const browser = await puppeteer.launch({
   args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
   defaultViewport: { width: 1440, height: 900 },
 });
+
+// loadState() returns the state itself, readable save or not.
+const loadWith = async (raw) => {
+  const store = new Map(raw === null ? [] : [[KEY, raw]]);
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const { loadState } = await import('../src/state.js');
+  return loadState();
+};
 
 let failed = 0;
 const check = (name, ok, detail = '') => {
@@ -55,6 +63,19 @@ const stored = (page) =>
 const modalOpen = (page) => page.evaluate(() => document.getElementById('modal-root').innerText.includes('could not be read'));
 
 try {
+  const warn = console.warn;
+  console.warn = () => {}; // the unreadable save is meant to warn
+  for (const [name, raw, budget, flag] of [
+    ['no save', null, 500, undefined],
+    ['good save', '{"version":1,"glasswareRev":99,"budget":4321}', 4321, undefined],
+    ['unreadable save', '{"version":1,', 500, 'kept'],
+  ]) {
+    const state = await loadWith(raw);
+    check(`loadState, ${name}: returns the bare state`, state.budget === budget && Array.isArray(state.inventory));
+    check(`loadState, ${name}: flag stays out of the save`, state.unreadableSave === flag && !JSON.stringify(state).includes('unreadableSave'));
+  }
+  console.warn = warn;
+
   for (const [name, raw] of [
     ['cut-off save', '{"version":1,"budget":4321,"inventory":[{"uid":"a"'],
     ['save from another version', '{"version":2,"budget":4321}'],
@@ -124,6 +145,13 @@ try {
     const weak = await read(200, 0.1);
     check('UV-Vis: same concentration, same reading', small === large && small > 0, `50 mL ${small}, 200 mL ${large}`);
     check('UV-Vis: weaker solution reads lower', weak < large, `0.1 M ${weak}, 0.5 M ${large}`);
+    const reused = await page.evaluate(async () => {
+      const { uv } = window.CHEMWORKS.stations;
+      const before = uv.sample;
+      await new Promise((r) => setTimeout(r, 300));
+      return !!before && uv.sample === before;
+    });
+    check('UV-Vis: an unchanged sample is not worked out again', reused);
     await page.browserContext().close();
   }
 } catch (err) {
