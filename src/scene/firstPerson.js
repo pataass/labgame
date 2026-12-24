@@ -350,15 +350,15 @@ export class FirstPersonController {
         if (!onPad) {
           this.game.notify(
             box.sealed
-              ? 'Carry the sealed parcel to the amber Outgoing Drop-off Pad, then press [E].'
-              : 'Seal this box at the Packaging Desk before shipping.',
+              ? 'Carry the sealed parcel to the amber outgoing pad, then press [E].'
+              : 'Seal this box at the packaging desk before shipping.',
             'amber',
             'PACKAGING'
           );
           return;
         }
         if (!box.sealed) {
-          this.game.notify('The box is still open. Press [E] on the Packaging Desk to seal it.', 'amber', 'PACKAGING');
+          this.game.notify('The box is still open. Set it on the packaging desk and press [E] to seal it.', 'amber', 'PACKAGING');
           return;
         }
         this._placeBoxOnPadAndShip();
@@ -507,7 +507,7 @@ export class FirstPersonController {
     if (this.hold || !entry) return;
     const amount = entry.amount > 0.05 ? entry.amount : Math.min(this.game.inventoryQty(entry.itemId), entry.def.pack || 500);
     if (this.game.inventoryQty(entry.itemId) < 0.05) {
-      this.game.notify('No stock left in inventory for this reagent.', 'amber', 'PACKAGING');
+      this.game.notify('This reagent is out of stock.', 'amber', 'PACKAGING');
       return;
     }
     this.stations.takeLooseReagent(entry);
@@ -642,7 +642,7 @@ export class FirstPersonController {
       this.game.state.heldItem = null;
       if (h.contents && h.contents.volume > 0.5) {
         this.game.notify(
-          `${h.contents.volume.toFixed(0)} mL of liquid was discarded returning ${shortName(h.def)} to inventory.`,
+          `${h.contents.volume.toFixed(0)} mL of liquid discarded. ${shortName(h.def)} is back in the inventory.`,
           'amber',
           'BENCH'
         );
@@ -724,7 +724,7 @@ export class FirstPersonController {
     if (h.kind === 'reagent') {
       if (t?.type === 'surface') {
         if (t.surface.kind === 'shelf') {
-          this.game.notify(`${h.def.name} returned to stockroom stock.`, 'cyan', 'STOCKROOM');
+          this.game.notify(`${h.def.name} put back in the stockroom.`, 'cyan', 'STOCKROOM');
           this._releaseHeld();
           return;
         }
@@ -745,7 +745,7 @@ export class FirstPersonController {
       if (t?.type === 'box') {
         if (this.stations.placeBottleInBox(h.bottleUid)) this._releaseHeld();
       } else {
-        this._denyPlacement('Aim at the open shipping box on the Packaging Desk to place the bottle inside.');
+        this._denyPlacement('Aim at the open shipping box on the packaging desk to place the bottle inside.');
       }
       return;
     }
@@ -760,7 +760,7 @@ export class FirstPersonController {
         });
         this._releaseHeld();
       } else {
-        this._denyPlacement('Aim at the Packaging Desk or the glowing Outgoing Drop-off Pad to set the box down.');
+        this._denyPlacement('Aim at the packaging desk or the amber outgoing pad to set the box down.');
       }
     }
   }
@@ -1092,10 +1092,10 @@ export class FirstPersonController {
       if (boxHit && box) {
         if (box.sealed || box.sealing > 0) {
           this.ghost.visible = false;
-          this._setPrompt({ info: true, text: 'Shipping box is sealed. Lift it to the Outgoing Pad when ready' });
+          this._setPrompt({ info: true, text: 'The shipping box is sealed. Carry it to the outgoing pad' });
         } else if (box.bottleUid) {
           this.ghost.visible = false;
-          this._setPrompt({ info: true, text: 'Shipping box already holds a bottle' });
+          this._setPrompt({ info: true, text: 'The shipping box already holds a bottle' });
         } else {
           box.group.updateWorldMatrix(true, false);
           const pos = new THREE.Vector3(0, 0.02, 0).applyMatrix4(box.group.matrixWorld);
@@ -1103,11 +1103,11 @@ export class FirstPersonController {
           this.placeTarget = { type: 'box', box };
           this._setGhost(h.ghostVisual, pos, quat, 0.7);
           const bname = h.bottle.label?.name || analyzeContents(h.bottle.contents)?.product?.name || 'bottle';
-          this._setPrompt({ key: 'LMB', text: `Place ${bname} bottle in Shipping Box` });
+          this._setPrompt({ key: 'LMB', text: `Place ${bname} bottle in shipping box` });
         }
       } else {
         this.ghost.visible = false;
-        this._setPrompt({ info: true, text: 'Carry the bottle to the open Shipping Box on the Packaging Desk (see PACKAGING) · G put back' });
+        this._setPrompt({ info: true, text: 'Carry the bottle to the open shipping box on the packaging desk · G put back' });
       }
       return;
     }
@@ -1128,15 +1128,15 @@ export class FirstPersonController {
         this.ghostBox.tapeSide.visible = h.box.built.tapeSide.visible;
         this._setGhost(this.ghostBox.group, this.placeTarget.position, null, 1);
         this.ghost.rotation.y = yaw;
-        const label = h.box.sealed ? 'Sealed Parcel' : 'Shipping Box';
+        const label = h.box.sealed ? 'sealed parcel' : 'shipping box';
         this._setPrompt({ key: 'LMB', text: `Place ${label} on ${surf.label}` });
       } else {
         this.ghost.visible = false;
         this._setPrompt({
           info: true,
           text: h.box.sealed
-            ? 'Carry the sealed parcel to the amber Outgoing Drop-off Pad · LMB place or [E] ship when standing on the pad'
-            : 'Set the box on the Packaging Desk · Place a labelled bottle inside, then [E] on the box seals it',
+            ? 'Carry the sealed parcel to the amber outgoing pad · LMB place, or E ship while standing on it'
+            : 'Set the box on the packaging desk, put a labelled bottle inside, then press E on it to seal',
         });
       }
     }
@@ -1317,7 +1317,7 @@ export class FirstPersonController {
       this._setHand(`${shortName(h.def)} in hand · LMB place / snap · G drop`);
     } else if (h.kind === 'shippingBottle') {
       const name = h.bottle.label?.name || analyzeContents(h.bottle.contents)?.product?.name || 'Bottle';
-      this._setHand(`${name} bottle in hand · LMB place in Shipping Box · G put back`);
+      this._setHand(`${name} bottle in hand · LMB place in shipping box · G put back`);
     } else if (h.kind === 'box') {
       this._setHand(`${h.box.sealed ? 'Sealed parcel' : 'Shipping box'} in hand · LMB place · G put back`);
     }

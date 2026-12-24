@@ -270,7 +270,7 @@ export class Game {
     }
     this.state.deliveries.splice(idx, 1);
     this.state.stats.unpacked += 1;
-    this.notify('Delivery unpacked into inventory.', 'green', 'LOGISTICS');
+    this.notify('Delivery unpacked. The items are in Inventory.', 'green', 'LOGISTICS');
     this.commit();
     return true;
   }
@@ -281,7 +281,7 @@ export class Game {
     for (const d of this.state.deliveries) {
       if (!d.arrived && this.state.clock >= d.eta) {
         d.arrived = true;
-        this.notify('A delivery has arrived at the loading dock.', 'cyan', 'LOGISTICS');
+        this.notify('A delivery has arrived and can be unpacked.', 'cyan', 'LOGISTICS');
         this.emit('change');
       }
     }
@@ -291,7 +291,7 @@ export class Game {
       if (this.state.clock > a.deadline) {
         active.splice(i, 1);
         this.state.contracts.failed.push({ id: a.id, at: this.state.clock });
-        this.notify('A contract passed its deadline. The client is not pleased.', 'red', 'CONTRACT EXPIRED');
+        this.notify(`Contract #${a.id.slice(1)} passed its deadline. You can accept it again in Contracts.`, 'red', 'CONTRACT EXPIRED');
         this.commit();
       }
     }
@@ -305,7 +305,7 @@ export class Game {
       acceptedAt: this.state.clock,
       deadline: this.state.clock + contract.deadlineHours * 60,
     });
-    this.notify(`${contract.company} contract accepted. Deadline is live.`, 'amber', 'CONTRACT ACTIVE');
+    this.notify(`${contract.company} contract accepted. Ship it within ${contract.deadlineHours} lab hours.`, 'amber', 'CONTRACT ACTIVE');
     this.commit();
     return true;
   }

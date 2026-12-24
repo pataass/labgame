@@ -34,6 +34,12 @@ export const DIMS = {
   vigreuxColumn: { length: 200, tube: 24 },
 };
 
+/** Item id without the maker: 'beaker250@duran' is the Duran version of 'beaker250'. */
+export const baseId = (itemId) => String(itemId).split('@')[0];
+
+/** Dimensions of an item; every maker builds to the same standard sizes. */
+export const dimsOf = (itemId) => DIMS[baseId(itemId)];
+
 /** Heating mantle nest: a shallow spherical cup held on a support stand. */
 export const NEST = { bottom: 118, radius: 44, rim: 28 };
 NEST.rimRadius = Math.sqrt(NEST.radius ** 2 - (NEST.radius - NEST.rim) ** 2);

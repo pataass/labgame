@@ -11,7 +11,7 @@ export const CONTRACTS = {
     company: 'NORTHWIND PHARMA',
     title: 'Solvent recovery: ethanol concentrate',
     brief:
-      'Our extraction line sends us 60% ethanol wash. Recover a usable 70%+ fraction on site and ship it back. We supply the wash through your catalog account.',
+      'Our extraction line sends us 60% ethanol wash. Order the wash from the catalog, distil it to at least 70% and ship 100 mL back.',
     reward: 240,
     deadlineHours: 96,
     requires: [],

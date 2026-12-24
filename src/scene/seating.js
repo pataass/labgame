@@ -3,7 +3,7 @@
  * Shared by the apparatus, the first-person placement ghost, save migration
  * and the simulation, so all of them agree on the same height.
  */
-import { DIMS, JACK, MM, NEST } from '../data/glassDims.js';
+import { dimsOf, JACK, MM, NEST } from '../data/glassDims.js';
 
 export const JACK_REST = JACK.rest * MM;
 
@@ -12,7 +12,7 @@ export const isSupport = (kind) => kind === 'mantle' || kind === 'jack';
 /** Height of a vessel's lowest point above the base of the support carrying it. */
 export function seatHeight(supportKind, vesselItemId, jackHeight = JACK_REST) {
   if (supportKind === 'jack') return jackHeight;
-  const d = DIMS[vesselItemId];
+  const d = dimsOf(vesselItemId);
   const r = d ? d.od / 2 : 35;
   let mm = NEST.bottom;
   if (d?.shape === 'sphere') {

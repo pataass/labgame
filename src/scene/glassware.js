@@ -6,9 +6,9 @@
    ============================================================ */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARM_SLOPE_DEG, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
+import { ARM_SLOPE_DEG, baseId, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
 import { analyzeContents } from '../sim/chemistry.js';
-import { getBadge, loadLogoInk } from './brandLogos.js';
+import { brandPlate, loadLogoInk } from './brandLogos.js';
 import { JACK_REST } from './seating.js';
 
 const ARM = THREE.MathUtils.degToRad(ARM_SLOPE_DEG);
@@ -310,7 +310,8 @@ function offsetProfile(profile, wall) {
 
 const vesselCache = new Map();
 /** Profiles and volume table of a vessel, all in millimetres. */
-export function vesselModel(itemId) {
+export function vesselModel(anyId) {
+  const itemId = baseId(anyId); // every maker shares one shape
   if (vesselCache.has(itemId)) return vesselCache.get(itemId);
   const d = DIMS[itemId];
   const outer = bodyProfile(d);
@@ -590,20 +591,21 @@ function makeBubbles(group, region, count = 12) {
 
 function buildVessel(def) {
   const group = new THREE.Group();
-  const model = vesselModel(def.id);
+  const shape = baseId(def.id);
+  const model = vesselModel(shape);
   const d = model.dims;
   const portY = d.height - RIM_ABOVE_PORT;
   const at = (s, r) => ({ x: 0, y: portY - s, r, tx: 0, ty: 1 });
   let ports = [];
   if (d.joint) {
-    addGlass(group, `${def.id}:glass`, () => {
+    addGlass(group, `${shape}:glass`, () => {
       const s = socketRings(at, d.joint);
       return [...turned(model.outer), ...s.outer, ...s.bore, ...turned(model.inner).reverse()];
     });
-    addFrost(group, `${def.id}:frost`, () => socketRings(at, d.joint).frost);
+    addFrost(group, `${shape}:frost`, () => socketRings(at, d.joint).frost);
     ports = [makePort('socket', 'socket', d.joint, 0, portY, UP)];
   } else {
-    const geo = cached(`${def.id}:glass`, () => {
+    const geo = cached(`${shape}:glass`, () => {
       const r = d.od / 2;
       const rim = [[r + 1.7, d.height - 0.9], [r + 1.6, d.height - 0.2], [r + 0.8, d.height], [r - 0.6, d.height - 1.2], [r - d.wall, d.height - 5]];
       return addSpout(ringGeometry([...turned(model.outer), ...turned(rim), ...turned(model.inner.slice(0, -2)).reverse()], 96), d);
@@ -692,7 +694,7 @@ function buildStillHead(def) {
     ctx.fillStyle = INK_ON_FROST;
     text(ctx, '14/23', 0, 0, 3.2);
   });
-  addPrint(group, 'stillHead:brand', 13, 13, tubeSurface(rb, big.length + 19), (ctx, logo) => {
+  addPrint(group, `${def.id}:brand`, 13, 13, tubeSurface(rb, big.length + 19), (ctx, logo) => {
     logo(def.brand, 0, -3, 9.5, 6);
     text(ctx, '29/32', 0, 3.4, 3);
   });
@@ -747,7 +749,7 @@ function buildCondenser(def) {
 
   // Print reads along the tube on its front.
   const along = (r, x0) => (u, v) => [x0 + u, Math.sin(v / r) * (r + LIFT), Math.cos(v / r) * (r + LIFT)];
-  addPrint(group, 'condenser:brand', 62, 11, along(R, 0), (ctx, logo) => {
+  addPrint(group, `${def.id}:brand`, 62, 11, along(R, 0), (ctx, logo) => {
     logo(def.brand, -14, 0, 26, 8);
     text(ctx, '200 mm', 14, 0, 4.4);
   });
@@ -796,7 +798,7 @@ function buildAdapter(def) {
   addFrost(group, 'adapter:frost-out', () => coneFrost(stem, 'NS 14/23'));
   const mid = sock(12, 0);
   const rp = 7.9;
-  addPrint(group, 'adapter:brand', 14, 7, (u, v) => {
+  addPrint(group, `${def.id}:brand`, 14, 7, (u, v) => {
     const y = Math.sin(v / rp) * (rp + LIFT);
     return [mid.x + mid.tx * u - mid.ty * y, mid.y + mid.ty * u + mid.tx * y, Math.cos(v / rp) * (rp + LIFT)];
   }, (ctx, logo) => {
@@ -845,14 +847,14 @@ function buildColumn(def) {
   addFrost(group, 'column:frost-top', () => socketRings(top, 'NS 29/32').frost);
   addFrost(group, 'column:frost-bottom', () => coneFrost(bottom, 'NS 29/32'));
   // printed on the plain length above the last row of points
-  addPrint(group, 'column:brand', 20, 9, tubeSurface(r, base + 186), (ctx, logo) => {
+  addPrint(group, `${def.id}:brand`, 20, 9, tubeSurface(r, base + 186), (ctx, logo) => {
     logo(def.brand, 0, -1.9, 12.5, 4);
     text(ctx, '29/32', 0, 2.4, 3);
   });
   return { group, ports: [makePort('cone-bottom', 'cone', 'NS 29/32', 0, base, DOWN), makePort('socket-top', 'socket', 'NS 29/32', 0, portY, UP)] };
 }
 
-function buildStopper() {
+function buildStopper(def) {
   const j = NS['NS 29/32'];
   const group = new THREE.Group();
   const base = j.length;
@@ -862,7 +864,10 @@ function buildStopper() {
     [18.5, base + 8.5], [19.2, base + 10], [19.2, base + 18], [18, base + 20], [0, base + 20.6],
   ]));
   addFrost(group, 'stopper:frost', () => coneFrost(bottom, 'NS 29/32'));
-  addPrint(group, 'stopper:ns', 18, 5, tubeSurface(19.2, base + 14), (ctx) => text(ctx, 'NS 29/32', 0, 0, 3.6));
+  addPrint(group, `${def.id}:brand`, 18, 8.5, tubeSurface(19.2, base + 14), (ctx, logo) => {
+    logo(def.brand, 0, -1.9, 15, 3.6);
+    text(ctx, 'NS 29/32', 0, 2.3, 3);
+  });
   return { group, ports: [makePort('cone', 'cone', 'NS 29/32', 0, base, DOWN)] };
 }
 
@@ -885,9 +890,8 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0) {
   return m;
 }
 
-function nameplate(group, name, w, x, y, z) {
-  const map = getBadge(name);
-  if (!map) return null;
+function nameplate(group, brand, title, sub, w, x, y, z) {
+  const map = brandPlate(brand, title, sub);
   const mat = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.5, metalness: 0.2 });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.6), mat);
   mesh.position.set(x, y, z);
@@ -896,7 +900,7 @@ function nameplate(group, name, w, x, y, z) {
 }
 
 /** Heating mantle on a support stand, high enough for a full-size receiver to hang beside it. */
-function buildMantle() {
+function buildMantle(def) {
   const group = new THREE.Group();
   const rimY = (NEST.bottom + NEST.rim) * MM;
   const bodyBase = 0.27;
@@ -945,7 +949,7 @@ function buildMantle() {
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), ledMat);
   led.position.set(0.145, py + 0.045, face);
   group.add(led);
-  nameplate(group, 'mantle', 0.18, 0.025, py, face + 0.002);
+  nameplate(group, def.brand, 'HEATING MANTLE', '450 °C MAX · 230 V', 0.18, 0.025, py, face + 0.002);
   return { group, ports: [], glowMat, ledMat };
 }
 
@@ -983,7 +987,7 @@ function buildBurette(def) {
     ctx.stroke();
     for (let mL = 0; mL <= 50; mL += 5) text(ctx, String(mL), 4, 132 - yOf(mL), 2.6, { align: 'left' });
   });
-  addPrint(group, 'burette:brand', 8, 24, (u, v) => tubeSurface(6, 172)(u - 6.5, v), (ctx, logo) => {
+  addPrint(group, `${def.id}:brand`, 8, 24, (u, v) => tubeSurface(6, 172)(u - 6.5, v), (ctx, logo) => {
     ctx.save();
     ctx.rotate(-Math.PI / 2);
     text(ctx, '50 ml', -7, 0, 3);
@@ -999,7 +1003,7 @@ function buildBurette(def) {
   return { group, ports: [], buretteLiquid: liq };
 }
 
-function buildRetortStand() {
+function buildRetortStand(def) {
   const group = new THREE.Group();
   group.add(box(0.52, 0.04, 0.34, MATERIALS.darkMetal, 0, 0.02, 0));
   group.add(tubeBetween(new THREE.Vector3(-0.18, 0.04, -0.06), new THREE.Vector3(-0.18, 1.32, -0.06), 0.02, MATERIALS.metal, 16));
@@ -1012,13 +1016,12 @@ function buildRetortStand() {
     jaw.rotation.z = Math.PI * 0.25;
     group.add(jaw);
   }
-  const plate = nameplate(group, 'station', 0.18, 0.12, 0.0415, 0.06);
-  if (plate) plate.rotation.x = -Math.PI / 2;
+  nameplate(group, def.brand, 'RETORT STAND', '60 CM ROD', 0.18, 0.12, 0.0415, 0.06).rotation.x = -Math.PI / 2;
   return { group, ports: [] };
 }
 
 /** Scissor lab jack; setHeight moves the platform. */
-function buildLabJack() {
+function buildLabJack(def) {
   const group = new THREE.Group();
   group.add(box(0.36, 0.025, 0.3, MATERIALS.darkMetal, 0, 0.0125, 0));
   const plate = box(0.36, 0.025, 0.3, MATERIALS.metal);
@@ -1040,7 +1043,7 @@ function buildLabJack() {
   const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 12), MATERIALS.brass);
   screw.rotation.x = Math.PI / 2;
   group.add(knob, screw);
-  nameplate(group, 'jack', 0.15, 0, 0, 0)?.position.set(0.09, 0.055, 0.156);
+  nameplate(group, def.brand, 'LAB JACK', '45–460 MM LIFT', 0.15, 0.09, 0.055, 0.156);
   const setHeight = (h) => {
     plate.position.y = h - 0.0155;
     mat.position.y = h - 0.003;

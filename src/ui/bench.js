@@ -64,7 +64,7 @@ export class BenchPanel {
       } else if (action === 'empty' && sel?.contents) {
         const vol = emptyVessel(sel.contents);
         sel.analysis = analyzeContents(sel.contents);
-        game.notify(`${vol.toFixed(0)} mL emptied to the waste carboy.`, 'amber', 'BENCH');
+        game.notify(`${vol.toFixed(0)} mL emptied to waste.`, 'amber', 'BENCH');
         apparatus.syncToState(true);
         game.commit();
       } else if (action === 'remove' && sel) {
@@ -167,9 +167,9 @@ export class BenchPanel {
           const a = n.analysis;
           const status = n.kind === 'vessel' ? (a && a.volume > 0.3 ? `${f0(a.volume)} mL · ${f1(a.temp)}°C` : 'empty') : n.kind === 'mantle' ? (n.mantle?.on ? 'ON' : 'off') : n.kind === 'burette' ? `${f1(n.burette?.volume || 0)} mL` : '';
           return `<button class="btn small block" data-action="select" data-uid="${esc(n.uid)}" style="justify-content:space-between;${active ? 'border-color:var(--amber);background:var(--amber-soft);color:var(--amber)' : ''}">
-            <span style="overflow:hidden;text-overflow:ellipsis">${esc(n.def.name)}</span><span class="tiny dim">${esc(status)}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis">${esc(n.def.name)}${n.def.brand ? ` · ${esc(n.def.brand)}` : ''}</span><span class="tiny dim">${esc(status)}</span>
           </button>`;
-        }).join('')}</div>` : `<div class="empty-note">Nothing on the bench yet. Place equipment from your inventory below.</div>`}
+        }).join('')}</div>` : `<div class="empty-note">The bench is empty.</div>`}
       </div>
     </div>`);
 
@@ -183,7 +183,7 @@ export class BenchPanel {
         <div class="panel-head"><span class="panel-title">PLACE FROM INVENTORY</span></div>
         <div class="panel-body tight"><div class="btn-row">${placeable.map((e) => {
           const def = ITEMS[e.itemId];
-          return `<button class="btn small" data-action="place" data-item="${esc(e.itemId)}" title="${esc(def.nameCs)}">+ ${esc(def.name.replace(/,.*/, ''))} ×${e.qty}</button>`;
+          return `<button class="btn small" data-action="place" data-item="${esc(e.itemId)}" title="${esc(def.nameCs)}">+ ${esc(def.name)}${def.brand ? ` · ${esc(def.brand)}` : ''} ×${e.qty}</button>`;
         }).join('')}</div></div>
       </div>`);
     }
@@ -236,7 +236,7 @@ export class BenchPanel {
       <div class="panel-head"><span class="panel-title">SELECTED VESSEL</span><span class="sel-tag ${node.def.role === 'receiver' ? '' : 'amber'}">${esc(kindTag(node))}</span></div>
       <div class="panel-body">
         <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}</div>
+        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
         <div class="row" style="margin-top:9px;gap:5px;flex-wrap:wrap">
           ${node.def.joints?.length ? node.def.joints.map((j) => `<span class="spec joint">${esc(j)}</span>`).join('') : '<span class="spec">open vessel</span>'}
           <span class="spec">cap. ${node.capacity} mL</span>
@@ -269,7 +269,7 @@ export class BenchPanel {
       <div class="panel-head"><span class="panel-title">HEATING MANTLE</span><span class="sel-tag ${node.mantle?.on ? 'amber' : ''}" data-ref="heater-state">${node.mantle?.on ? 'ON' : 'OFF'}</span></div>
       <div class="panel-body">
         <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}</div>
+        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
         <div class="readout-grid" style="margin-top:11px">
           <div class="readout"><div class="rl">POWER</div><div class="rv amber" data-ref="power-label">${power}<small>%</small></div></div>
           <div class="readout"><div class="rl">VESSEL IN NEST</div><div class="rv" style="font-size:12px;line-height:1.35" data-ref="mantle-vessel">${v ? esc(v.def.name.split(',')[0]) : '—'}</div></div>
@@ -279,10 +279,10 @@ export class BenchPanel {
           <input type="range" min="0" max="100" step="5" value="${power}" data-ref="power" style="margin-top:8px" />
         </div>
         <div class="btn-row" style="margin-top:12px">
-          <button class="btn ${node.mantle?.on ? 'danger' : 'primary'} small" data-action="heater-toggle" data-ref="heater-btn">${node.mantle?.on ? '■ HEATER OFF' : '▶ HEATER ON'}</button>
+          <button class="btn ${node.mantle?.on ? 'danger' : 'primary'} small" data-action="heater-toggle" data-ref="heater-btn">${node.mantle?.on ? 'HEATER OFF' : 'HEATER ON'}</button>
           <button class="btn small" data-action="remove">REMOVE</button>
         </div>
-        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">A flask seated in the nest is heated automatically. 75% boils water; lower power is safer for ethanol. Never heat a stoppered flask.</div>
+        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Heats whatever flask sits in the nest. 75% boils water; lower power is safer for ethanol. Never heat a stoppered flask.</div>
       </div>
     </div>`;
   }
@@ -294,7 +294,7 @@ export class BenchPanel {
       <div class="panel-head"><span class="panel-title">BURETTE · TITRATION</span><span class="sel-tag">0.1 mL</span></div>
       <div class="panel-body">
         <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}</div>
+        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
         <div class="readout-grid" style="margin-top:11px">
           <div class="readout"><div class="rl">TITRANT (1.0 M NaOH)</div><div class="rv cyan" data-ref="burette-vol">${f1(vol)}<small>mL</small></div></div>
           <div class="readout"><div class="rl">VESSEL IN REACH</div><div class="rv" style="font-size:12px;line-height:1.35" data-ref="burette-vessel">${v ? esc(v.def.name.split(',')[0]) : '—'}</div></div>
@@ -308,7 +308,7 @@ export class BenchPanel {
           <button class="btn small" data-action="burette-fill" data-ref="fill-btn">FILL FROM NaOH STOCK (50 mL)</button>
           <button class="btn small" data-action="remove">REMOVE</button>
         </div>
-        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each 1.0 mL delivers 0.001 mol NaOH. Place the burette next to a beaker or flask and select the burette to titrate. Watch the pH of the vessel, or add phenolphthalein for a pink endpoint.</div>
+        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each 1.0 mL delivers 0.001 mol NaOH. Stand the burette next to a beaker or flask to titrate into it. With phenolphthalein in the vessel, the endpoint turns pink.</div>
       </div>
     </div>`;
   }
@@ -319,7 +319,7 @@ export class BenchPanel {
       <div class="panel-head"><span class="panel-title">SELECTED PART</span><span class="sel-tag">${esc(kindTag(node))}</span></div>
       <div class="panel-body">
         <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}</div>
+        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
         <div class="row" style="margin-top:9px;gap:5px;flex-wrap:wrap">${joints}</div>
         <div class="small muted" style="margin-top:10px;line-height:1.55">${esc(node.def.desc)}</div>
         <div class="btn-row" style="margin-top:12px">
@@ -390,11 +390,11 @@ export class BenchPanel {
       // contextual hint
       const mantle = sim.mantleUnder(sel);
       let hint = '';
-      if (sel.boiling) hint = '● BOILING. Vapour is travelling to the receiver.';
+      if (sel.boiling) hint = 'Boiling. The vapour goes to the receiver.';
       else if (mantle && mantle.mantle.on) hint = `Heating at ${Math.round(mantle.mantle.power * 100)}% power.`;
-      else if (mantle) hint = 'Seated on a mantle. Select the mantle to switch the heater on.';
-      else hint = 'Not on a mantle. Drag it onto the heating mantle to heat.';
-      if (a.pressure > 0.5) hint = '⚠ SEALED VESSEL, pressure rising! Remove the stopper or open a port.';
+      else if (mantle) hint = 'On the mantle. Select the mantle to switch the heater on.';
+      else hint = 'Drag it onto a heating mantle to heat it.';
+      if (a.pressure > 0.5) hint = 'Sealed vessel, pressure rising. Remove the stopper or open a port.';
       r.vesselHint.textContent = hint;
       r.vesselHint.style.color = a.pressure > 0.5 || sel.boiling ? 'var(--amber)' : '';
     }
@@ -408,7 +408,7 @@ export class BenchPanel {
         r.heaterState.className = 'sel-tag ' + (sel.mantle?.on ? 'amber' : '');
       }
       if (r.heaterBtn) {
-        r.heaterBtn.textContent = sel.mantle?.on ? '■ HEATER OFF' : '▶ HEATER ON';
+        r.heaterBtn.textContent = sel.mantle?.on ? 'HEATER OFF' : 'HEATER ON';
         r.heaterBtn.className = 'btn small ' + (sel.mantle?.on ? 'danger' : 'primary');
       }
       if (r.mantleVessel) r.mantleVessel.textContent = v ? `${v.def.name.split(',')[0]} · ${f1(v.contents.temp)} °C` : '—';

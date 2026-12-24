@@ -418,7 +418,7 @@ export class LabScene {
     this.addSurface({
       id: 'bench',
       kind: 'table',
-      label: 'Synthesis Workbench',
+      label: 'synthesis bench',
       mesh: top,
       y: 0,
       bounds: { minX: -1.34, maxX: 1.34, minZ: -0.56, maxZ: 0.56 },
@@ -458,7 +458,7 @@ export class LabScene {
     this.addSurface({
       id: 'analyticalBench',
       kind: 'table',
-      label: 'Analytical Bench',
+      label: 'analytical bench',
       mesh: aBench,
       y: 0,
       bounds: { minX: 2.44, maxX: 3.98, minZ: -0.58, maxZ: 0.58 },
@@ -481,7 +481,7 @@ export class LabScene {
     this.addSurface({
       id: 'packDesk',
       kind: 'table',
-      label: 'Packaging Desk',
+      label: 'packaging desk',
       mesh: pDesk,
       y: 0,
       bounds: { minX: -4.0, maxX: -2.66, minZ: 0.78, maxZ: 2.12 },

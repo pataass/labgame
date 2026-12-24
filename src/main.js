@@ -4,6 +4,7 @@
 import './style.css';
 import { Game, loadState, formatMoney } from './state.js';
 import { ITEMS, getItem } from './data/catalog.js';
+import { baseId } from './data/glassDims.js';
 import { CONTRACTS, availableContracts } from './data/contracts.js';
 import { LabScene } from './scene/labScene.js';
 import { Apparatus } from './scene/apparatus.js';
@@ -50,10 +51,10 @@ const sim = new ChemistrySim(apparatus, game);
 
 /* ---------------- tab hints ---------------- */
 const TAB_HINTS = {
-  bench: 'Move with WASD, use stations with [E], place or pour with [LMB], and free the cursor with [TAB].',
-  store: 'Checkout queues a delivery; unpack its crate at the delivery zone after ~15 lab minutes.',
+  bench: 'Click glassware to select it, drag to move it. In first person: WASD to walk, E to use, TAB to free the cursor.',
+  store: 'Orders arrive after 15 lab minutes. Unpack them in Inventory or at the crate.',
   inventory: 'Select a vessel on the bench to add reagents; unpack arrived deliveries here.',
-  contracts: 'Accept a contract to start its deadline. Ship only labelled, validated bottles.',
+  contracts: 'The deadline starts when you accept a contract.',
   labeler: 'Shipping checks declared values against the bottle’s measured contents.',
 };
 
@@ -150,7 +151,7 @@ function discardBottle(bottleUid) {
   if (!bottle) return;
   game.removeBottle(bottleUid);
   game.notify(
-    bottle.contents ? 'Bottle and its contents discarded into the waste drum.' : 'Empty bottle discarded.',
+    bottle.contents ? 'Bottle and contents discarded.' : 'Empty bottle discarded.',
     'amber',
     'BOTTLES'
   );
@@ -171,7 +172,7 @@ function shipContract(contractId, bottleUid) {
   const beforeAvailable = availableContracts(beforeIds).map((c) => c.id);
 
   const unlocked = Object.values(ITEMS)
-    .filter((i) => i.unlock === contractId)
+    .filter((i) => i.unlock === contractId && (!i.family || i.family === i.id))
     .map((i) => i.name);
 
   game.removeBottle(bottleUid);
@@ -180,7 +181,7 @@ function shipContract(contractId, bottleUid) {
   const afterIds = game.state.contracts.completed.map((c) => c.id);
   const newlyAvailable = availableContracts(afterIds).filter((c) => !beforeAvailable.includes(c.id));
 
-  game.notify(`Contract #${contractId.slice(1)} shipped. ${formatMoney(contract.reward)} credited.`, 'green', 'PAYMENT');
+  game.notify(`Contract #${contractId.slice(1)} shipped. ${formatMoney(contract.reward)} added to the budget.`, 'green', 'PAYMENT');
   return { ok: true, reward: contract.reward, unlocked, newlyAvailable };
 }
 
@@ -193,15 +194,15 @@ function getTutorialSteps() {
     ethanol60: () => nodes.some(hasEthanol) || game.state.bottles.some(hasEthanol),
   };
   const owned = (id) =>
-    nodes.some((n) => n.itemId === id) ||
-    game.inventoryQty(id) > 0 ||
-    game.state.heldItem?.itemId === id ||
-    game.state.deliveries.some((d) => d.items.some((i) => i.itemId === id)) ||
+    nodes.some((n) => baseId(n.itemId) === id) ||
+    game.state.inventory.some((e) => baseId(e.itemId) === id && e.qty > 0) ||
+    (game.state.heldItem && baseId(game.state.heldItem.itemId) === id) ||
+    game.state.deliveries.some((d) => d.items.some((i) => baseId(i.itemId) === id)) ||
     !!inUse[id]?.();
 
   const c1Done = game.hasCompleted('c1');
   const kit = ['stillHead', 'liebigCondenser', 'receivingAdapter', 'receivingFlask100', 'ethanol60', 'bottlePack'].every(owned) || c1Done;
-  const flask = nodes.find((n) => n.itemId === 'rbFlask250' || n.itemId === 'rbFlask500') || null;
+  const flask = nodes.find((n) => ['rbFlask250', 'rbFlask500'].includes(baseId(n.itemId))) || null;
   const path = flask ? sim.findDistillPath(flask.uid) : null;
   const assembled = !!(path && path.receiver && path.hasCondenser);
   const charged = nodes.some(
@@ -347,14 +348,14 @@ elTabs.addEventListener('click', (e) => {
 /* ---------------- reset modal ---------------- */
 function openResetModal() {
   modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><span class="modal-title">RESET LAB</span><span class="mono tiny red">DESTRUCTIVE</span></div>
+    <div class="modal-head"><span class="modal-title">NEW LAB</span></div>
     <div class="modal-body">
-      <div class="big">Wipe the save and reset the lab</div>
-      <div style="margin-top:4px">This erases your budget, inventory, bottles, deliveries, contracts and assembled apparatus, then restores the starter kit and $500 budget.</div>
+      <div class="big">Delete this save</div>
+      <div style="margin-top:4px">Your budget, inventory, bottles, deliveries, contracts and assembled apparatus are erased. You start again with the starter kit and $500. This cannot be undone.</div>
     </div>
     <div class="modal-foot">
       <button class="btn ghost" data-reset-action="cancel">CANCEL</button>
-      <button class="btn danger" data-reset-action="confirm">RESET LAB</button>
+      <button class="btn danger" data-reset-action="confirm">DELETE SAVE</button>
     </div>
   </div></div>`;
 }
@@ -367,12 +368,12 @@ function doReset() {
   fp.reset();
   apparatus.loadFromState(game.state.placements, game.state.connections);
   stations.reset();
-  sim._lastWarn = 0;
+  sim._lastNotice.clear(); // the clock starts again at 0, so old notice times would mute warnings
   benchPanel?.refresh(true);
   updateHeader();
   updateLiveTexts();
   if (current.view !== 'bench') switchTab(current.view);
-  game.notify('New lab started with the starter kit and a $500 budget.', 'amber', 'NEW LAB');
+  game.notify('You have the starter kit and a $500 budget.', 'amber', 'NEW LAB');
 }
 $('btn-reset').addEventListener('click', openResetModal);
 modalRoot.addEventListener('click', (e) => {

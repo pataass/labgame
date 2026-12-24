@@ -5,6 +5,7 @@
  *
  * Purity grades of one chemical are separate items that share a `family`. The item
  * whose id equals the family is the default grade, so ids in old saves keep working.
+ * Equipment from several makers works the same way: see MAKES below.
  */
 
 export const GHS = {
@@ -91,6 +92,13 @@ const SUPPLIER = {
   LACHNER: 'Lach-Ner',
   PENTA: 'Penta Chemicals',
   VWR: 'VWR Chemicals',
+  LENZ: 'Lenz Laborglas',
+  BOCHEM: 'Bochem',
+  COLE: 'Cole-Parmer',
+  EISCO: 'Eisco Labs',
+  ROTH: 'Carl Roth',
+  MERCK: 'Merck',
+  HONEYWELL: 'Honeywell',
 };
 
 /* Brand names for catalog items */
@@ -101,7 +109,13 @@ const BRAND = {
   DURAN: 'Duran',
   PYREX: 'Pyrex',
   SIMMAX: 'Simax',
-  SIGMA: 'Sigma Aldrich',
+  SIGMA: 'Sigma-Aldrich',
+  LENZ: 'Lenz',
+  QUICKFIT: 'Quickfit',
+  ELECTROTHERMAL: 'Electrothermal',
+  STUART: 'Stuart',
+  BOCHEM: 'Bochem',
+  EISCO: 'Eisco',
 };
 
 export const ITEMS = {
@@ -277,12 +291,12 @@ export const ITEMS = {
   heatingMantle: {
     id: 'heatingMantle',
     name: 'Heating mantle, 250 mL',
-    nameCs: 'Topná hnízda, 250 ml',
+    nameCs: 'Topné hnízdo, 250 ml',
     category: 'hardware',
     kind: 'mantle',
     model: 'mantle',
     price: 65,
-    brand: BRAND.CORNING,
+    brand: BRAND.ELECTROTHERMAL,
     desc: 'Heating mantle with a 0–100% power dial. Place a flask directly in the nest.',
     specs: ['250 mL', '0–450 °C', 'power dial'],
     joints: [],
@@ -295,7 +309,7 @@ export const ITEMS = {
     kind: 'decor',
     model: 'retortStand',
     price: 38,
-    brand: BRAND.KIMBLE,
+    brand: BRAND.BOCHEM,
     desc: 'Cast-iron base, stainless rod and two boss-head clamps for securing glassware.',
     specs: ['60 cm rod', '2 clamps', 'cast iron'],
     joints: [],
@@ -308,7 +322,7 @@ export const ITEMS = {
     kind: 'jack',
     model: 'labJack',
     price: 26,
-    brand: BRAND.KIMBLE,
+    brand: BRAND.BOCHEM,
     desc: 'Scissor lab jack that reaches 460 mm. Slide it under a hanging receiver and it stops at the right height.',
     specs: ['45–460 mm lift', 'scissor lift', 'steel'],
     joints: [],
@@ -329,7 +343,7 @@ export const ITEMS = {
   bottlePack: {
     id: 'bottlePack',
     name: 'Amber shipping bottle, 250 mL',
-    nameCs: 'Jantarová přepravníláhev, 250 ml',
+    nameCs: 'Jantarová přepravní láhev, 250 ml',
     category: 'consumables',
     kind: 'bottlePack',
     model: 'bottle',
@@ -640,16 +654,52 @@ export const ITEMS = {
 /* Supplier and in-game item number of every item. */
 const LISTING = {
   KAVALIER: { rbFlask250: 'CW-G-0250', rbFlask500: 'CW-G-0500', erlenmeyer250: 'CW-G-1250', receivingFlask100: 'CW-G-2100', receivingFlask250: 'CW-G-2250', vigreuxColumn: 'CW-G-3200', burette50: 'CW-G-4050' },
-  CORNING: { beaker250: 'CW-G-5250', heatingMantle: 'CW-H-0250', bottlePack: 'CW-P-0250' },
+  CORNING: { beaker250: 'CW-G-5250', bottlePack: 'CW-P-0250' },
   SCHOTT: { stillHead: 'CW-G-6100', liebigCondenser: 'CW-G-6200', receivingAdapter: 'CW-G-6300' },
-  DWK: { retortStand: 'CW-H-1060', labJack: 'CW-H-2460' },
-  SIGMA: { glassStopper2932: 'CW-H-3029', hcl1m: 'CW-R-3010', naoh1m: 'CW-R-4010', cuso4: 'CW-R-5010', cuso4pure: 'CW-R-5030' },
-  LACHNER: { water: 'CW-R-1010', ethanol96: 'CW-R-2010', phenolphthalein: 'CW-R-6010' },
+  COLE: { heatingMantle: 'CW-H-0250' },
+  BOCHEM: { retortStand: 'CW-H-1060', labJack: 'CW-H-2460' },
+  HONEYWELL: { hcl1m: 'CW-R-3010' },
+  ROTH: { ethanol998: 'CW-R-2030' },
+  MERCK: { phenolphthalein: 'CW-R-6010' },
+  SIGMA: { glassStopper2932: 'CW-H-3029', naoh1m: 'CW-R-4010', cuso4: 'CW-R-5010', cuso4pure: 'CW-R-5030' },
+  LACHNER: { water: 'CW-R-1010', ethanol96: 'CW-R-2010' },
   PENTA: { ethanol60: 'CW-R-2060', ethanol96tech: 'CW-R-2020', hcl1mtech: 'CW-R-3020', naoh1mtech: 'CW-R-4020', cuso4tech: 'CW-R-5020' },
-  VWR: { waterHplc: 'CW-R-1020', ethanol998: 'CW-R-2030' },
+  VWR: { waterHplc: 'CW-R-1020' },
 };
 for (const [key, list] of Object.entries(LISTING)) {
   for (const [id, sku] of Object.entries(list)) Object.assign(ITEMS[id], { supplier: SUPPLIER[key], sku });
+}
+
+/**
+ * The same piece from other makers: [brand, supplier, price]. Size, joints and
+ * behaviour are identical; the maker changes the print on the piece and the price.
+ * The original item stays the default, so ids in old saves keep working.
+ */
+const MAKES = {
+  rbFlask250: [['DURAN', 'DWK', 33], ['LENZ', 'LENZ', 30]],
+  rbFlask500: [['DURAN', 'DWK', 48], ['LENZ', 'LENZ', 45]],
+  erlenmeyer250: [['DURAN', 'DWK', 22], ['PYREX', 'CORNING', 21]],
+  beaker250: [['SIMMAX', 'KAVALIER', 7], ['DURAN', 'DWK', 10], ['KIMBLE', 'DWK', 9]],
+  stillHead: [['QUICKFIT', 'DWK', 71], ['LENZ', 'LENZ', 66]],
+  liebigCondenser: [['QUICKFIT', 'DWK', 79], ['LENZ', 'LENZ', 74]],
+  receivingAdapter: [['QUICKFIT', 'DWK', 38], ['LENZ', 'LENZ', 35]],
+  receivingFlask100: [['DURAN', 'DWK', 26], ['LENZ', 'LENZ', 24]],
+  receivingFlask250: [['DURAN', 'DWK', 39], ['LENZ', 'LENZ', 36]],
+  vigreuxColumn: [['QUICKFIT', 'DWK', 108], ['LENZ', 'LENZ', 99]],
+  burette50: [['KIMBLE', 'DWK', 62], ['PYREX', 'CORNING', 64]],
+  heatingMantle: [['STUART', 'COLE', 69]],
+  retortStand: [['EISCO', 'EISCO', 31]],
+  labJack: [['EISCO', 'EISCO', 23]],
+  glassStopper2932: [['SIMMAX', 'KAVALIER', 3], ['LENZ', 'LENZ', 4]],
+};
+for (const [id, makes] of Object.entries(MAKES)) {
+  const base = ITEMS[id];
+  base.family = id;
+  for (const [brand, supplier, price] of makes) {
+    const slug = BRAND[brand].toLowerCase();
+    const variant = { ...base, id: `${id}@${slug}`, brand: BRAND[brand], supplier: SUPPLIER[supplier], price, sku: `${base.sku}-${slug.slice(0, 2).toUpperCase()}` };
+    ITEMS[variant.id] = variant;
+  }
 }
 
 /** Composition applied per unit added to a vessel. */
@@ -682,7 +732,7 @@ export function getItem(id) {
   return ITEMS[id] || null;
 }
 
-/** All grades of the chemical an item belongs to, default grade first. */
+/** All grades of a chemical, or all makers of a piece of equipment, default first. */
 export function gradesOf(id) {
   const family = ITEMS[id]?.family || id;
   return Object.values(ITEMS)

@@ -10,7 +10,7 @@ import { CONTRACTS } from '../data/contracts.js';
 import { validateShipment, analyzeContents } from '../sim/chemistry.js';
 import { formatMoney } from '../state.js';
 import { createGlassware } from './glassware.js';
-import { getBadge } from './brandLogos.js';
+import { brandPlate, getBadge } from './brandLogos.js';
 import {
   MAT,
   boxMesh,
@@ -128,7 +128,7 @@ function drawTerminalScreen(ctx, W, H, d) {
   ctx.textAlign = 'right';
   ctx.fillText(d.clock, W - 16, 24);
   ctx.fillStyle = '#64818d';
-  ctx.fillText('SUPPLIER NET · ONLINE', W - 16, 42);
+  ctx.fillText('SUPPLIER STORE', W - 16, 42);
 
   ctx.strokeStyle = 'rgba(34,211,238,0.25)';
   ctx.lineWidth = 2;
@@ -253,7 +253,7 @@ export function createStations(lab, game, apparatus, ctx) {
     lab.addSurface({
       id: 'balancePan',
       kind: 'pan',
-      label: 'Analytical Balance',
+      label: 'analytical balance',
       mesh: panHit,
       y: BAL.panY,
       bounds: { minX: BAL.x - 0.07, maxX: BAL.x + 0.07, minZ: BAL.z - 0.07, maxZ: BAL.z + 0.07 },
@@ -266,7 +266,7 @@ export function createStations(lab, game, apparatus, ctx) {
     g.add(bezel);
 
     // Machine badge on the balance front
-    const balBadgeTex = getBadge('station');
+    const balBadgeTex = brandPlate('Sartorius', 'ANALYTICAL BALANCE', 'READABILITY 0.1 MG');
     if (balBadgeTex) {
       const balBadgeMat = new THREE.MeshStandardMaterial({
         map: balBadgeTex,
@@ -284,7 +284,7 @@ export function createStations(lab, game, apparatus, ctx) {
       kind: 'balance',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: stations._balVessel ? 'Tare Analytical Balance' : 'Zero Analytical Balance' }),
+      getPrompt: () => ({ key: 'E', text: stations._balVessel ? 'Tare analytical balance' : 'Zero analytical balance' }),
       use: () => {
         if (stations._balVessel) {
           const raw = stations._balRawMass;
@@ -335,7 +335,7 @@ export function createStations(lab, game, apparatus, ctx) {
     g.add(ring);
 
     // Machine badge on the pH meter front
-    const phBadgeTex = getBadge('station');
+    const phBadgeTex = brandPlate('Hanna Instruments', 'pH METER', 'pH 0–14');
     if (phBadgeTex) {
       const phBadgeMat = new THREE.MeshStandardMaterial({
         map: phBadgeTex,
@@ -353,11 +353,11 @@ export function createStations(lab, game, apparatus, ctx) {
       kind: 'phMeter',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: 'Calibrate pH Meter' }),
+      getPrompt: () => ({ key: 'E', text: 'Calibrate pH meter' }),
       use: () => {
         if (phState.calT > 0) return;
         phState.calT = 1.8;
-        game.notify('pH meter calibrating against pH 7.00 and 4.01 buffers…', 'cyan', 'pH METER');
+        game.notify('Calibrating against the pH 7.00 and 4.01 buffers…', 'cyan', 'pH METER');
       },
     };
     g.userData.interact = desc;
@@ -400,7 +400,7 @@ export function createStations(lab, game, apparatus, ctx) {
     g.add(ring);
 
     // Machine badge on the UV-Vis front
-    const uvBadgeTex = getBadge('station');
+    const uvBadgeTex = brandPlate('Shimadzu', 'UV-VIS', '540 NM');
     if (uvBadgeTex) {
       const uvBadgeMat = new THREE.MeshStandardMaterial({
         map: uvBadgeTex,
@@ -418,11 +418,11 @@ export function createStations(lab, game, apparatus, ctx) {
       kind: 'uvVis',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: uvState.lidOpen ? 'Close UV-Vis Sample Lid' : 'Open UV-Vis Sample Lid' }),
+      getPrompt: () => ({ key: 'E', text: uvState.lidOpen ? 'Close UV-Vis sample lid' : 'Open UV-Vis sample lid' }),
       use: () => {
         uvState.lidOpen = !uvState.lidOpen;
         uvState.force = true;
-        if (uvState.lidOpen) game.notify('UV-Vis sample lid open. Position a vessel at the sample port.', 'cyan', 'UV-VIS');
+        if (uvState.lidOpen) game.notify('Sample lid open. Place a vessel in front of the instrument.', 'cyan', 'UV-VIS');
       },
     };
     g.userData.interact = desc;
@@ -485,7 +485,7 @@ export function createStations(lab, game, apparatus, ctx) {
     lab.addSurface({
       id: 'stockShelf',
       kind: 'shelf',
-      label: 'Stockroom Shelf',
+      label: 'stockroom shelf',
       mesh: shelfHit,
       y: 0.5775,
       bounds: { minX: -3.8, maxX: -3.8, minZ: -0.72, maxZ: 0.56 },
@@ -585,7 +585,7 @@ export function createStations(lab, game, apparatus, ctx) {
       }
       shelfSlotsGroup.add(holder);
       // one tag per item, standing on the front edge of the board
-      const tag = tagPlane(def.id, shortName(def), isReagent ? `${entry.qty.toFixed(0)} ${def.unit || 'mL'}` : `${entry.qty} in stock`);
+      const tag = tagPlane(def.id, shortName(def), isReagent ? `${entry.qty.toFixed(0)} ${def.unit || 'mL'}` : `${def.brand ? `${def.brand} ` : ''}×${entry.qty}`);
       tag.position.set(-3.692, slot.y + 0.026, slot.z);
       tag.scale.setScalar(0.78);
       shelfSlotsGroup.add(tag);
@@ -659,7 +659,7 @@ export function createStations(lab, game, apparatus, ctx) {
       kind: 'terminal',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: 'Open Supplier Terminal' }),
+      getPrompt: () => ({ key: 'E', text: 'Open the supplier store' }),
       use: ({ fp }) => {
         fp?.unlock?.();
         ctx.switchTab('store');
@@ -749,7 +749,7 @@ export function createStations(lab, game, apparatus, ctx) {
           if (remaining > 0) {
             return { info: true, text: `Delivery in transit · ${Math.ceil(remaining)} lab min` };
           }
-          return { key: 'E', text: 'Open Delivery Crate' };
+          return { key: 'E', text: 'Unpack delivery crate' };
         },
         use: () => {
           if (entry.arrived && !entry.removing) {
@@ -784,7 +784,7 @@ export function createStations(lab, game, apparatus, ctx) {
     const surf = lab.addSurface({
       id: 'outgoingPad',
       kind: 'pad',
-      label: 'Outgoing Drop-off Pad',
+      label: 'outgoing pad',
       mesh: padHit,
       y: FLOOR_Y + 0.0205,
       bounds: { ...PAD.bounds },
@@ -870,14 +870,14 @@ export function createStations(lab, game, apparatus, ctx) {
       getPrompt: () => {
         const b = boxState;
         if (b.held || b.shipping) return null;
-        if (b.sealing > 0) return { info: true, text: 'Sealing shipping box…' };
+        if (b.sealing > 0) return { info: true, text: 'Sealing the box…' };
         if (b.sealed) {
           return b.onPad
-            ? { key: 'E', text: 'Ship Parcel & Get Paid' }
-            : { key: 'E', text: 'Lift Sealed Parcel' };
+            ? { key: 'E', text: 'Ship parcel' }
+            : { key: 'E', text: 'Lift sealed parcel' };
         }
-        if (b.bottleUid) return { key: 'E', text: 'Seal Shipping Box' };
-        return { key: 'E', text: b.onPad ? 'Lift Shipping Box' : 'Lift Empty Shipping Box' };
+        if (b.bottleUid) return { key: 'E', text: 'Seal shipping box' };
+        return { key: 'E', text: b.onPad ? 'Lift shipping box' : 'Lift empty shipping box' };
       },
       use: ({ fp }) => {
         const b = boxState;
@@ -887,7 +887,7 @@ export function createStations(lab, game, apparatus, ctx) {
           else liftBox(fp);
         } else if (b.bottleUid) {
           b.sealing = 0.7;
-          game.notify('Folding flaps and applying packing tape…', 'cyan', 'PACKAGING');
+          game.notify('Sealing the box…', 'cyan', 'PACKAGING');
         } else {
           liftBox(fp);
         }
@@ -967,7 +967,7 @@ export function createStations(lab, game, apparatus, ctx) {
     b.outline.material.opacity = 0;
     if (b.onPad) {
       game.notify(
-        b.sealed ? 'Sealed parcel on the Outgoing Pad. Press [E] to ship it.' : 'Shipping box placed on the Outgoing Pad.',
+        b.sealed ? 'Sealed parcel on the outgoing pad. Press [E] to ship it.' : 'Shipping box placed on the outgoing pad.',
         'amber',
         'PACKAGING'
       );
@@ -1034,12 +1034,12 @@ export function createStations(lab, game, apparatus, ctx) {
       return false;
     }
     game.notify(
-      `Parcel dispatched to ${chosen.company}. ${formatMoney(out.reward)} credited to the lab budget.`,
+      `Parcel dispatched to ${chosen.company}. ${formatMoney(out.reward)} added to the budget.`,
       'green',
       'PAYMENT'
     );
     if (out.unlocked && out.unlocked.length) {
-      game.notify(`New catalog items unlocked: ${out.unlocked.join(', ')}`, 'cyan', 'CATALOG UNLOCKED');
+      game.notify(`New in the catalog: ${out.unlocked.join(', ')}`, 'cyan', 'CATALOG UNLOCKED');
     }
     b.bottleUid = null;
     b.bottleSig = '';
@@ -1091,7 +1091,7 @@ export function createStations(lab, game, apparatus, ctx) {
           if (!b) return null;
           const a = analyzeContents(b.contents);
           const label = b.label ? `${b.label.name} · ${b.label.batchId}` : 'Unlabelled';
-          return { key: 'E', text: `Pick up Bottle · ${label} · ${a.volume.toFixed(1)} mL` };
+          return { key: 'E', text: `Pick up bottle · ${label} · ${a.volume.toFixed(1)} mL` };
         },
         use: ({ fp }) => fp.pickupBottleFromWorld(bottle.uid),
       };
@@ -1200,7 +1200,7 @@ export function createStations(lab, game, apparatus, ctx) {
       p.calT = Math.max(0, p.calT - dt);
       if (p.calT === 0) {
         p.calibrated = true;
-        game.notify('pH meter calibrated. Probe slope 99.4%, ready for measurement.', 'green', 'pH METER');
+        game.notify('pH meter calibrated, probe slope 99.4%.', 'green', 'pH METER');
       }
     }
     const vessel = findNearestVessel(p.probePoint, 0.25);
@@ -1407,7 +1407,7 @@ export function createStations(lab, game, apparatus, ctx) {
         b.built.tapeSide.visible = true;
         b.built.tape.scale.z = 1;
         b.built.tapeSide.scale.x = 1;
-        game.notify('Shipping box sealed. Carry it to the Outgoing Drop-off Pad.', 'green', 'PACKAGING');
+        game.notify('Shipping box sealed. Carry it to the outgoing pad.', 'green', 'PACKAGING');
       }
     }
     // hover highlight

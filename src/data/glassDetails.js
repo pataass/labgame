@@ -1,4 +1,4 @@
-import { DIMS, NS, JACK, ARM_SLOPE_DEG } from './glassDims.js';
+import { baseId, dimsOf, NS, JACK, ARM_SLOPE_DEG } from './glassDims.js';
 
 const BORO = 'Borosilicate glass 3.3 (ISO 3585)';
 const SCALE = '±5% on the printed scale';
@@ -32,13 +32,13 @@ const EXTRA = {
 
 /** Rows of the data sheet for glassware, hardware and bottles. */
 export function glassDetails(item) {
-  const d = DIMS[item.id];
+  const d = dimsOf(item.id);
   const rows = [];
   if (d?.od) {
     const body = d.shape === 'cylinder' ? 'open top with spout' : `neck Ø ${d.neck} mm`;
     rows.push(['Dimensions', `Ø ${d.od} × ${d.height} mm, ${body}, wall ${d.wall} mm`]);
   }
-  rows.push(...(EXTRA[item.id]?.(d) || []));
+  rows.push(...(EXTRA[baseId(item.id)]?.(d) || []));
   if (item.capacity && item.kind === 'vessel') rows.push(['Capacity', `${item.capacity} mL nominal`]);
   if (item.joints?.length) rows.push(['Joints', item.joints.map(joint)]);
   if (item.category === 'glassware' || item.kind === 'stopper') rows.push(['Material', BORO]);

@@ -44,15 +44,15 @@ export function createContractsUI(game, ctx) {
         return;
       }
       const unlockedHtml = res.unlocked.length
-        ? `<div style="margin-top:12px"><div class="mono tiny amber" style="letter-spacing:.12em;margin-bottom:5px">NEW CATALOG ITEMS UNLOCKED</div><div class="mono small">${res.unlocked.map((n) => `▸ ${esc(n)}`).join('<br/>')}</div></div>`
+        ? `<div style="margin-top:12px"><div class="mono tiny amber" style="letter-spacing:.12em;margin-bottom:5px">NEW IN THE CATALOG</div><div class="mono small">${res.unlocked.map((n) => `▸ ${esc(n)}`).join('<br/>')}</div></div>`
         : '';
       const nextHtml = res.newlyAvailable.length
-        ? `<div style="margin-top:12px"><div class="mono tiny cyan" style="letter-spacing:.12em;margin-bottom:5px">NEW CONTRACTS AVAILABLE</div><div class="mono small">${res.newlyAvailable.map((c) => `▸ #${c.id.slice(1)} ${esc(c.title)}`).join('<br/>')}</div></div>`
+        ? `<div style="margin-top:12px"><div class="mono tiny cyan" style="letter-spacing:.12em;margin-bottom:5px">NEW CONTRACTS</div><div class="mono small">${res.newlyAvailable.map((c) => `▸ #${c.id.slice(1)} ${esc(c.title)}`).join('<br/>')}</div></div>`
         : '';
       openModal(`<div class="modal-head"><span class="modal-title">SHIPMENT ACCEPTED</span><span class="mono tiny green">${esc(contract.company)}</span></div>
         <div class="modal-body">
           <div class="big">+${formatMoney(res.reward)}</div>
-          <div style="margin-top:4px">Contract #${contract.id.slice(1)} complete. Payment has been credited to the lab budget.</div>
+          <div style="margin-top:4px">Contract #${contract.id.slice(1)} is complete and the payment is in your budget.</div>
           ${unlockedHtml}${nextHtml}
         </div>
         <div class="modal-foot"><button class="btn primary" data-modal-action="close">CONTINUE</button></div>`);
@@ -95,16 +95,16 @@ export function createContractsUI(game, ctx) {
         openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · PASSED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
           <div class="modal-body">
             <div class="check-list">${rows}</div>
-            <div style="margin-top:14px">All checks passed. Dispatch to <b>${esc(contract.company)}</b> and collect <span class="amber mono">${formatMoney(contract.reward)}</span>?</div>
+            <div style="margin-top:14px">Ship this bottle to <b>${esc(contract.company)}</b> for <span class="amber mono">${formatMoney(contract.reward)}</span>?</div>
           </div>
-          <div class="modal-foot"><button class="btn ghost" data-modal-action="close">CANCEL</button><button class="btn primary" data-modal-action="confirm" data-contract="${esc(id)}" data-bottle="${esc(bottle.uid)}">CONFIRM SHIPMENT · +${formatMoney(contract.reward)}</button></div>`);
+          <div class="modal-foot"><button class="btn ghost" data-modal-action="close">CANCEL</button><button class="btn primary" data-modal-action="confirm" data-contract="${esc(id)}" data-bottle="${esc(bottle.uid)}">SHIP</button></div>`);
       } else {
         openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · REJECTED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
           <div class="modal-body">
             <div class="check-list">${rows}</div>
-            <div style="margin-top:14px" class="muted">The client would reject this bottle. Nothing has been shipped. Fix the failing items and inspect it again.</div>
+            <div style="margin-top:14px" class="muted">Nothing was shipped. Fix the failed checks and inspect the bottle again.</div>
           </div>
-          <div class="modal-foot"><button class="btn primary" data-modal-action="close">BACK TO LAB</button></div>`);
+          <div class="modal-foot"><button class="btn primary" data-modal-action="close">CLOSE</button></div>`);
       }
     }
   });
@@ -130,7 +130,7 @@ export function createContractsUI(game, ctx) {
       <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="req-chip">${esc(r)}</span>`).join('')}</div>
       <div><button class="btn small" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button></div>
       <details>
-        <summary class="mono tiny dim" style="cursor:pointer;letter-spacing:.08em">LAB NOTES (${contract.steps.length} steps)</summary>
+        <summary class="mono tiny dim" style="cursor:pointer;letter-spacing:.08em">PROCEDURE (${contract.steps.length} steps)</summary>
         <ol class="small muted" style="margin:8px 0 0;padding-left:18px;line-height:1.6">${contract.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       </details>
       <div class="ship-box">
@@ -152,11 +152,11 @@ export function createContractsUI(game, ctx) {
       <div class="contract-title">${esc(contract.title)}</div>
       <div class="contract-brief">${esc(contract.brief)}</div>
       <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="req-chip">${esc(r)}</span>`).join('')}</div>
-      ${failed ? '<div class="mono tiny red">Previous attempt expired. Re-accept for a fresh deadline.</div>' : ''}
+      ${failed ? '<div class="mono tiny red">You missed the last deadline. Accepting again starts a new one.</div>' : ''}
       <div class="contract-foot">
         <span class="reward">+${formatMoney(contract.reward)}</span>
         <button class="btn" style="margin-left:auto" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button>
-        <button class="btn ${failed ? 'cyan' : 'primary'}" data-contract-action="accept" data-id="${esc(contract.id)}">${failed ? 'RE-ACCEPT CONTRACT' : 'ACCEPT CONTRACT'}</button>
+        <button class="btn ${failed ? 'cyan' : 'primary'}" data-contract-action="accept" data-id="${esc(contract.id)}">${failed ? 'ACCEPT AGAIN' : 'ACCEPT CONTRACT'}</button>
       </div>
     </div>`;
   }
@@ -192,7 +192,7 @@ export function createContractsUI(game, ctx) {
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
         <div>
-          <h1 class="page-title">WORK <em>ORDERS</em></h1>
+          <h1 class="page-title">CONTRACT <em>BOARD</em></h1>
           <div class="page-sub">${activeIds.length} ACTIVE · ${completedIds.length} COMPLETED</div>
         </div>
         <div class="row">
@@ -202,12 +202,12 @@ export function createContractsUI(game, ctx) {
       </div>
 
       <div class="section-title">ACTIVE CONTRACTS</div>
-      ${active ? `<div class="contract-grid" style="margin-bottom:20px">${active}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No active contracts. Accept one below to start its deadline. The lab clock always runs: 1 real second is 1 lab minute.</div>`}
+      ${active ? `<div class="contract-grid" style="margin-bottom:20px">${active}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No active contracts. Deadlines run on the lab clock, where 1 real second is 1 lab minute.</div>`}
 
       <div class="section-title">AVAILABLE CONTRACTS</div>
-      ${available ? `<div class="contract-grid" style="margin-bottom:20px">${available}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No new contracts. Complete the active ones to unlock follow-up work.</div>`}
+      ${available ? `<div class="contract-grid" style="margin-bottom:20px">${available}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">${completedIds.length === all.length ? `All ${all.length} contracts are complete.` : 'Complete an active contract to open the next one.'}</div>`}
 
-      ${locked ? `<div class="section-title">LOCKED · FOLLOW-UP WORK</div><div class="contract-grid" style="margin-bottom:20px">${locked}</div>` : ''}
+      ${locked ? `<div class="section-title">LOCKED</div><div class="contract-grid" style="margin-bottom:20px">${locked}</div>` : ''}
 
       ${completed ? `<div class="section-title">COMPLETED</div><div class="contract-grid">${completed}</div>` : ''}
     </div>`;

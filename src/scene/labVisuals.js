@@ -290,7 +290,7 @@ export function drawGhsLabel(ctx, W, H, data) {
   ctx.font = '600 15px Consolas, monospace';
   ctx.fillStyle = '#475569';
   ctx.textAlign = 'right';
-  ctx.fillText('CERTIFIED REAGENT · GHS / CLP', W - pad, 36);
+  ctx.fillText('GHS / CLP LABEL', W - pad, 36);
   ctx.fillText(`BATCH ${data.batchId || '—'}`, W - pad, 56);
   ctx.strokeStyle = '#0b0f13';
   ctx.lineWidth = 4;
@@ -788,10 +788,10 @@ export function shortName(def) {
   if (m) {
     const cap = `${m[2]} mL`;
     const map = {
-      'round-bottom flask': 'RB Flask',
-      'receiving flask': 'Receiving Flask',
-      'erlenmeyer flask': 'Erlenmeyer',
-      'beaker': 'Beaker',
+      'round-bottom flask': 'RB flask',
+      'receiving flask': 'receiving flask',
+      'erlenmeyer flask': 'Erlenmeyer flask',
+      'beaker': 'beaker',
     };
     return `${cap} ${map[m[1].toLowerCase()]}`;
   }

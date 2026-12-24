@@ -12,7 +12,7 @@ export function createStoreUI(game, ctx) {
   const root = document.getElementById('view-store');
   let category = 'glassware';
   let supplier = '';
-  const picked = {}; // chosen grade per chemical: { family: itemId }
+  const picked = {}; // chosen grade or brand: { family: itemId }
 
   function cartTotal() {
     let total = 0;
@@ -92,7 +92,7 @@ export function createStoreUI(game, ctx) {
     }
   });
 
-  /** One entry per card: single items, or the picked grade of a chemical. */
+  /** One entry per card: the picked grade of a chemical or brand of a piece, or a single item. */
   function cards() {
     const shown = (i) => !supplier || i.supplier === supplier;
     const out = [];
@@ -107,8 +107,9 @@ export function createStoreUI(game, ctx) {
   }
 
   function renderGrades(grades, item) {
-    return `<div class="grade-list" role="group" aria-label="Purity grade">${grades.map((g) => `<button class="grade ${g.id === item.id ? 'active' : ''}" aria-pressed="${g.id === item.id}" data-store-action="grade" data-id="${esc(g.id)}">
-      <span class="grade-name">${esc(g.grade)}</span><span class="grade-assay">${esc(g.assay)}</span><span class="grade-price">${formatMoney(g.price)} / ${esc(formatPack(g))}</span>
+    const label = item.grade ? 'Purity grade' : 'Brand';
+    return `<div class="grade-list" role="group" aria-label="${label}">${grades.map((g) => `<button class="grade ${g.id === item.id ? 'active' : ''}" aria-pressed="${g.id === item.id}" data-store-action="grade" data-id="${esc(g.id)}">
+      <span class="grade-name">${esc(g.grade || g.brand)}</span><span class="grade-assay">${esc(g.assay || (g.supplier === g.brand ? '' : g.supplier))}</span><span class="grade-price">${formatMoney(g.price)}${g.pack ? ` / ${esc(formatPack(g))}` : ''}</span>
     </button>`).join('')}</div>`;
   }
 
@@ -119,8 +120,8 @@ export function createStoreUI(game, ctx) {
     const stock = owned ? `${item.kind === 'reagent' ? `${Math.round(owned * 10) / 10} ${item.unit}` : owned} in lab` : '';
     const jointChips = (item.joints || []).map((j) => `<span class="spec joint">${esc(j)}</span>`).join('');
     const ghsChips = (item.ghs || []).map((h) => `<span class="spec hazard">${esc(h)}</span>`).join('');
-    const extraSpecs = grades.length ? '' : (item.specs || []).slice(1).filter((s) => !s.startsWith('NS ')).map((s) => `<span class="spec">${esc(s)}</span>`).join('');
-    return `<div class="item-card ${locked ? 'locked' : ''} ${grades.length ? 'chem' : ''}">
+    const extraSpecs = item.substance ? '' : (item.specs || []).slice(1).filter((s) => !s.startsWith('NS ')).map((s) => `<span class="spec">${esc(s)}</span>`).join('');
+    return `<div class="item-card ${locked ? 'locked' : ''} ${item.substance ? 'chem' : ''}">
       <div class="item-top">
         <div>
           <div class="item-name">${esc(item.name)}</div>
@@ -128,12 +129,12 @@ export function createStoreUI(game, ctx) {
         </div>
         <div class="item-price">${formatMoney(item.price)}</div>
       </div>
-      ${grades.length ? `<div class="item-structure" aria-hidden="true">${structureSvg(item.substance)}</div>` : ''}
+      ${item.substance ? `<div class="item-structure" aria-hidden="true">${structureSvg(item.substance)}</div>` : ''}
       <div class="item-desc">${esc(item.desc)}</div>
       ${grades.length ? renderGrades(grades, item) : ''}
       ${item.effect ? `<div class="item-effect">${esc(item.effect)}</div>` : ''}
       <div class="item-specs">${jointChips}${extraSpecs}${ghsChips}</div>
-      <div class="item-source"><span>${esc(item.supplier)}</span><span>${esc(item.sku)}</span></div>
+      <div class="item-source"><span>${esc(item.brand && item.brand !== item.supplier && !grades.length ? `${item.brand}, sold by ${item.supplier}` : item.supplier)}</span><span>${esc(item.sku)}</span></div>
       <div class="item-foot">
         <span class="stock-note">${locked ? `Locked until contract #${item.unlock.slice(1)} is complete` : esc([formatPack(item), stock].filter(Boolean).join(', '))}</span>
         <span class="row" style="gap:6px">
@@ -146,22 +147,24 @@ export function createStoreUI(game, ctx) {
     </div>`;
   }
 
+  const cartName = (item) => (item.brand ? `${item.brand} ${item.name}` : item.name);
+
   function renderCart() {
     const entries = Object.entries(game.state.cart).filter(([, q]) => q > 0);
     const total = cartTotal();
     if (!entries.length) {
       return `<div class="panel-block cart-panel">
-        <div class="panel-head"><span class="panel-title">PURCHASE ORDER</span><span class="mono tiny dim">CART</span></div>
-        <div class="panel-body"><div class="empty-note">The cart is empty. Add items from the catalog, then place the order here.</div></div>
+        <div class="panel-head"><span class="panel-title">CART</span></div>
+        <div class="panel-body"><div class="empty-note">The cart is empty.</div></div>
       </div>`;
     }
     return `<div class="panel-block cart-panel">
-      <div class="panel-head"><span class="panel-title">PURCHASE ORDER</span><span class="mono tiny amber">${entries.length} LINE${entries.length > 1 ? 'S' : ''}</span></div>
+      <div class="panel-head"><span class="panel-title">CART</span><span class="mono tiny amber">${entries.length} LINE${entries.length > 1 ? 'S' : ''}</span></div>
       <div class="panel-body">
         <div class="cart-items">${entries.map(([id, qty]) => {
           const item = getItem(id);
           return `<div class="cart-line">
-            <span class="cn" title="${esc(item.name)}">${esc(item.name)}</span>
+            <span class="cn" title="${esc(cartName(item))}">${esc(cartName(item))}</span>
             <span class="qty-ctrl">
               <button data-store-action="dec" data-id="${esc(id)}">−</button>
               <span>${qty}</span>
@@ -176,7 +179,7 @@ export function createStoreUI(game, ctx) {
           <span class="mono tiny ${game.state.budget - total < 0 ? 'red' : 'green'}">${formatMoney(game.state.budget - total)}</span>
         </div>
         <button class="btn primary block" style="margin-top:12px" data-store-action="checkout" ${game.state.budget < total ? 'disabled' : ''}>PLACE ORDER · ${formatMoney(total)}</button>
-        ${game.state.budget < total ? `<div class="mono tiny red" style="margin-top:7px;text-align:center">Over budget by ${formatMoney(total - game.state.budget)}. Remove a line or ship a contract.</div>` : `<div class="mono tiny dim" style="margin-top:7px;text-align:center">Arrives in ${DELIVERY_MINUTES} lab minutes. Unpack it in Inventory.</div>`}
+        ${game.state.budget < total ? `<div class="mono tiny red" style="margin-top:7px;text-align:center">Over budget by ${formatMoney(total - game.state.budget)}. Remove a line or ship a contract.</div>` : ``}
       </div>
     </div>`;
   }
@@ -190,8 +193,7 @@ export function createStoreUI(game, ctx) {
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
         <div>
-          <h1 class="page-title">SUPPLIER <em>CATALOG</em></h1>
-          <div class="page-sub">Glassware, hardware and chemicals for the bench. Orders arrive after ${DELIVERY_MINUTES} lab minutes.</div>
+          <h1 class="page-title">SUPPLIER <em>STORE</em></h1>
         </div>
         <div class="row">
           <span class="mono tiny dim">BUDGET</span>

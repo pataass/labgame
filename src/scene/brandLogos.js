@@ -98,12 +98,49 @@ const BADGE_FILES = {
   borosilicate: 'borosilicate',
   graduation: 'graduation',
   temperature: 'temperature',
-  mantle: 'mantle-badge',
-  jack: 'jack-badge',
   station: 'station-badge',
   burette: 'burette-badge',
 };
 const badges = new Map();
+
+const plates = new Map();
+/** Nameplate of a machine: maker on top, then what it is and its rating. */
+export function brandPlate(brand, title, sub) {
+  const key = `${brand}|${title}|${sub}`;
+  if (!plates.has(key)) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 308;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#2a2a2a';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, 512, 308, 26);
+    ctx.fill();
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(11, 11, 490, 286, 20);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const line = (str, y, size, color, weight) => {
+      ctx.font = `${weight} ${size}px Arial, Helvetica, sans-serif`;
+      ctx.fillStyle = color;
+      ctx.fillText(str, 256, y, 452);
+    };
+    line(brand.toUpperCase(), 92, 66, '#f1f1f1', 700);
+    ctx.fillStyle = '#555';
+    ctx.fillRect(50, 146, 412, 4);
+    line(title, 192, 42, '#ddd', 700);
+    line(sub, 250, 32, '#9a9a9a', 400);
+    const tex = new THREE.CanvasTexture(c);
+    tex.name = `plate-${key}`;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    plates.set(key, tex);
+  }
+  return plates.get(key);
+}
 
 /** Machine nameplate texture. The canvas keeps one size, so the GPU texture is never re-allocated. */
 export function getBadge(name) {

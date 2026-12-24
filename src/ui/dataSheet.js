@@ -49,7 +49,7 @@ function substanceSections(key, item) {
         ['Boiling point', s.boiling],
         ['Melting point', s.melting],
       ]) + section('Hazards and storage', hazards),
-    note: `Substance data: PubChem, CID ${s.cid}. Shipping labels use the pictograms printed on the work order.`,
+    note: `Substance data: PubChem, CID ${s.cid}. Shipping labels use the pictograms listed on the contract.`,
   };
 }
 
