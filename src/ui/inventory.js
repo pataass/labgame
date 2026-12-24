@@ -148,7 +148,7 @@ export function createInventoryUI(game, ctx) {
 
       <div class="active-vessel">${selInfo}</div>
 
-      <div class="page-section">
+      <div class="page-section contracts-only">
         <div class="section-title">Deliveries</div>
         ${deliveryHTML}
       </div>

@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 
-const URL = process.argv[2] || 'http://localhost:4173/';
+const URL = process.argv[2] || 'http://localhost:4173/?play';
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOTS = path.resolve('scripts/shots');
 const KEY = 'chemworks.save.v1';

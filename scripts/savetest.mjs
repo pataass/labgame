@@ -1,4 +1,4 @@
-// Unreadable saves must survive, and the UV-Vis must read concentration, not volume.
+// The play screen, saved labs and sandbox mode, and that no save is ever lost. Also: the UV-Vis reads concentration, not volume.
 // Usage: node scripts/savetest.mjs [url]   (set CHROME_PATH if Chrome is not in the Windows default folder)
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
@@ -7,6 +7,7 @@ const URL = process.argv[2] || 'http://localhost:4173/';
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const KEY = 'chemworks.save.v1';
 const SHOTS = path.resolve('scripts/shots');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -15,108 +16,183 @@ const browser = await puppeteer.launch({
   defaultViewport: { width: 1440, height: 900 },
 });
 
-// loadState() returns the state itself, readable save or not.
-const loadWith = async (raw) => {
-  const store = new Map(raw === null ? [] : [[KEY, raw]]);
-  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
-  const { loadState } = await import('../src/state.js');
-  return loadState();
-};
-
 let failed = 0;
 const check = (name, ok, detail = '') => {
   if (!ok) failed += 1;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 };
 
-/** Boot the game with `raw` as the save; `lockCopies` makes writing any other key fail. */
-async function boot(raw, lockCopies = false) {
+const ready = (page) => page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 }).then(() => sleep(300));
+
+/** Open the game in a fresh profile that holds these saves: { key: text }. */
+async function boot(saves = {}, query = '') {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   page.on('pageerror', (err) => check('no page error', false, err.message));
-  await page.evaluateOnNewDocument(
-    (key, value, lock) => {
-      if (sessionStorage.getItem('seeded')) return; // a reload keeps what the game wrote
-      sessionStorage.setItem('seeded', '1');
-      if (value !== null) localStorage.setItem(key, value);
-      if (!lock) return;
-      const set = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (k, v) {
-        if (this === localStorage && k !== key) throw new DOMException('full', 'QuotaExceededError');
-        return set.call(this, k, v);
-      };
-    },
-    KEY,
-    raw,
-    lockCopies
-  );
-  await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
+  await page.evaluateOnNewDocument((entries) => {
+    if (sessionStorage.getItem('seeded')) return; // a reload keeps what the game wrote
+    sessionStorage.setItem('seeded', '1');
+    for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+  }, saves);
+  await page.goto(URL + query, { waitUntil: 'load' });
+  await ready(page);
   return page;
 }
 
-const stored = (page) =>
-  page.evaluate((key) => {
-    const copies = Object.keys(localStorage).filter((k) => k.startsWith(`${key}.unreadable-`));
-    return { save: localStorage.getItem(key), copies: copies.map((k) => localStorage.getItem(k)) };
-  }, KEY);
-const modalOpen = (page) => page.evaluate(() => document.getElementById('modal-root').innerText.includes('could not be read'));
+const storage = (page) => page.evaluate(() => ({ ...localStorage }));
+const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.innerText || '', sel);
+const shown = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.checkVisibility({ visibilityProperty: true }), sel);
+const click = async (page, sel) => {
+  await page.waitForSelector(sel, { visible: true, timeout: 5000 });
+  await page.click(sel);
+  await sleep(250);
+};
+const lab = (page) =>
+  page.evaluate(() => {
+    const { game, apparatus } = window.CHEMWORKS;
+    return { playing: game.playing, key: game.key, name: game.state.name, mode: game.state.mode, budget: game.state.budget, clock: game.state.clock, nodes: apparatus.nodes.size };
+  });
+const submitName = async (page, name) => {
+  await page.waitForSelector('#start-form input', { visible: true });
+  await page.$eval('#start-form input', (el, v) => { el.value = v; }, name);
+  await page.keyboard.press('Enter');
+  await sleep(250);
+};
+const rowButton = (page, name, label) => click(page, `#start [aria-label="${label}: ${name}"]`);
 
 try {
-  const warn = console.warn;
-  console.warn = () => {}; // the unreadable save is meant to warn
-  for (const [name, raw, budget, flag] of [
-    ['no save', null, 500, undefined],
-    ['good save', '{"version":1,"glasswareRev":99,"budget":4321}', 4321, undefined],
-    ['unreadable save', '{"version":1,', 500, 'kept'],
-  ]) {
-    const state = await loadWith(raw);
-    check(`loadState, ${name}: returns the bare state`, state.budget === budget && Array.isArray(state.inventory));
-    check(`loadState, ${name}: flag stays out of the save`, state.unreadableSave === flag && !JSON.stringify(state).includes('unreadableSave'));
-  }
-  console.warn = warn;
+  /* ---- first start ---- */
+  {
+    const page = await boot();
+    check('first start: play screen, nothing to continue', (await shown(page, '#start')) && !(await shown(page, '.start-go')) && !(await shown(page, '#rail')));
+    await sleep(600);
+    check('first start: time stands still and nothing is saved', (await lab(page)).clock === 0 && Object.keys(await storage(page)).length === 0);
+    await page.screenshot({ path: path.join(SHOTS, '40-play-first.png') });
+    await click(page, '[data-start="new"][data-mode="contracts"]');
+    let s = await lab(page);
+    check('new lab: starts at once with $500 under the old save key', s.playing && s.budget === 500 && s.key === KEY && s.name === 'Lab 1' && !(await shown(page, '#start')));
+    await page.evaluate(() => { window.CHEMWORKS.game.state.budget = 1234; });
+    await click(page, '#btn-menu');
+    check('menu: saves the lab', JSON.parse((await storage(page))[KEY]).budget === 1234 && /Lab 1/.test(await text(page, '.start-go')));
 
+    /* ---- sandbox ---- */
+    await click(page, '[data-start="new"][data-mode="sandbox"]');
+    s = await lab(page);
+    check('sandbox: a lab of its own', s.playing && s.mode === 'sandbox' && s.key !== KEY);
+    check('sandbox: no contracts, no budget', !(await shown(page, '.tab[data-view="contracts"]')) && (await text(page, '#stat-budget')) === 'No limit' && (await text(page, '#lab-guide')) === '');
+    await page.screenshot({ path: path.join(SHOTS, '42-sandbox-bench.png') });
+    await click(page, '.tab[data-view="store"]');
+    check('sandbox: store has no prices, cart or locks', !/\$|Locked/.test(await text(page, '#view-store')) && !(await shown(page, '.cart-panel')));
+    await page.screenshot({ path: path.join(SHOTS, '43-sandbox-store.png') });
+    const took = await page.evaluate(() => {
+      const { game, ITEMS } = window.CHEMWORKS;
+      const locked = Object.values(ITEMS).find((i) => i.unlock);
+      const add = document.querySelector(`[data-store-action="add"][data-id="${locked.id}"]`);
+      add?.click();
+      document.querySelector('[data-store-action="cat"][data-id="reagents"]').click();
+      const reagent = document.querySelector('[data-store-action="add"]').dataset.id;
+      const before = game.inventoryQty(reagent);
+      document.querySelector('[data-store-action="add"]').click();
+      return { locked: game.inventoryQty(locked.id), reagent: game.inventoryQty(reagent) - before, pack: ITEMS[reagent].pack, budget: game.state.budget, deliveries: game.state.deliveries.length };
+    });
+    check('sandbox: items are free and there at once', took.locked === 1 && took.reagent === took.pack && took.budget === 500 && took.deliveries === 0, JSON.stringify(took));
+    await click(page, '.tab[data-view="inventory"]');
+    check('sandbox: no deliveries section', !/Deliveries/.test(await text(page, '#view-inventory')));
+
+    /* ---- copies ---- */
+    await click(page, '#btn-save-copy');
+    await submitName(page, 'Before the "big" <test>');
+    check('save a copy: play goes on in the original', (await lab(page)).name === 'Sandbox 1' && (await lab(page)).playing);
+    await page.evaluate(() => { const g = window.CHEMWORKS.game; g.addInventory('water', 777); g.commit(); });
+    await page.reload({ waitUntil: 'load' });
+    await ready(page);
+    check('restart: opens the play screen, Continue is the lab played last', (await shown(page, '#start')) && /Sandbox 1/.test(await text(page, '.start-go')) && !(await lab(page)).playing);
+    check('restart: all three labs are listed', (await page.$$('#start .save')).length === 3);
+    await page.screenshot({ path: path.join(SHOTS, '41-play-saves.png') });
+    const water = () => page.evaluate(() => window.CHEMWORKS.game.inventoryQty('water'));
+    await click(page, '.start-go');
+    const later = await water();
+    await click(page, '#btn-menu');
+    await page.evaluate(() => [...document.querySelectorAll('#start .save')].find((r) => r.innerText.includes('big')).querySelector('[data-start="play"]').click());
+    await sleep(250);
+    check('copy: holds the lab as it was', later - (await water()) === 777 && (await lab(page)).name === 'Before the "big" <test>');
+    await click(page, '#btn-menu');
+
+    /* ---- switching, renaming, deleting ---- */
+    await rowButton(page, 'Lab 1', 'Play');
+    s = await lab(page);
+    check('switching: the contract lab is as it was left', s.budget === 1234 && s.mode === 'contracts' && s.nodes === 5 && (await shown(page, '.tab[data-view="contracts"]')) && (await text(page, '#stat-budget')) === '$1,234');
+    await click(page, '#btn-menu');
+    await rowButton(page, 'Lab 1', 'Rename');
+    await submitName(page, 'Main lab');
+    await rowButton(page, 'Main lab', 'Play');
+    check('rename: kept by the open lab', (await lab(page)).name === 'Main lab' && (await text(page, '#lab-name')) === 'Main lab');
+    await click(page, '#btn-menu');
+    check('rename: kept by its save', JSON.parse((await storage(page))[KEY]).name === 'Main lab');
+    await rowButton(page, 'Main lab', 'Delete');
+    await click(page, '[data-modal-action="close"]');
+    check('delete: Cancel keeps the save', KEY in (await storage(page)));
+    await rowButton(page, 'Main lab', 'Delete');
+    await click(page, '#start-form .danger');
+    const left = await storage(page);
+    check('delete: only that save is gone', !(KEY in left) && Object.keys(left).length === 2);
+    await page.reload({ waitUntil: 'load' });
+    await ready(page);
+    check('delete: it does not come back after a restart', !(KEY in (await storage(page))) && !/Main lab/.test(await text(page, '#start')));
+    await page.browserContext().close();
+  }
+
+  /* ---- a save from before the play screen ---- */
+  {
+    const page = await boot({ [KEY]: '{"version":1,"glasswareRev":3,"budget":4321,"clock":100,"placements":[],"connections":[]}' });
+    check('old save: offered as Continue', /My lab/.test(await text(page, '.start-go')) && /\$4,321/.test(await text(page, '.start-go')));
+    await click(page, '.start-go');
+    const s = await lab(page);
+    check('old save: opens as a contract lab under its old key', s.playing && s.budget === 4321 && s.mode === 'contracts' && s.key === KEY && s.nodes === 0);
+    await page.browserContext().close();
+  }
+
+  /* ---- unreadable saves ---- */
   for (const [name, raw] of [
     ['cut-off save', '{"version":1,"budget":4321,"inventory":[{"uid":"a"'],
     ['save from another version', '{"version":2,"budget":4321}'],
     ['save that fails to migrate', '{"version":1,"budget":4321,"placements":[null]}'],
+    ['save that cannot be built', '{"version":1,"glasswareRev":3,"name":"Broken","budget":4321,"placements":[null]}'],
   ]) {
-    const page = await boot(raw);
-    check(`${name}: player is told`, await modalOpen(page));
-    if (name === 'cut-off save') await page.screenshot({ path: path.join(SHOTS, '40-save-unreadable.png') });
+    const page = await boot({ [KEY]: raw });
+    if (name === 'save that cannot be built') {
+      await rowButton(page, 'Broken', 'Play');
+      check(`${name}: player is told and stays on the play screen`, /could not be opened/.test(await text(page, '#toasts')) && !(await lab(page)).playing);
+    } else check(`${name}: player is told`, /could not be read/.test(await text(page, '#start')) && !(await shown(page, '.start-go')));
+    await click(page, '[data-start="new"][data-mode="contracts"]');
     await page.evaluate(() => window.CHEMWORKS.game.save());
-    const s = await stored(page);
-    check(`${name}: old save kept`, s.copies.length === 1 && s.copies[0] === raw);
-    check(`${name}: new lab saves`, JSON.parse(s.save).budget === 500);
+    const s = await lab(page);
+    check(`${name}: a new lab saves beside it`, s.key !== KEY && JSON.parse((await storage(page))[s.key]).budget === 500);
     await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.CHEMWORKS);
-    check(`${name}: copy survives a restart, no second notice`, (await stored(page)).copies[0] === raw && !(await modalOpen(page)));
+    await ready(page);
+    check(`${name}: untouched after a restart`, (await storage(page))[KEY] === raw);
+    await page.browserContext().close();
+  }
+  {
+    const page = await boot({ [`${KEY}.unreadable-1766577600000`]: '{"version":1,"glasswareRev":3,"budget":999}' });
+    check('copy kept by an older version: can be opened once it is readable', /\$999/.test(await text(page, '.start-go')));
     await page.browserContext().close();
   }
 
+  /* ---- full storage ---- */
   {
-    const raw = '{"version":1,"budget":4321,';
-    const page = await boot(raw, true);
-    check('copy impossible: player is told', await modalOpen(page));
-    await page.evaluate(() => window.CHEMWORKS.game.commit());
-    check('copy impossible: old save untouched', (await stored(page)).save === raw);
-    await page.evaluate(() => window.CHEMWORKS.game.reset());
-    check('copy impossible: NEW LAB saves again', JSON.parse((await stored(page)).save).budget === 500);
-    await page.browserContext().close();
-  }
-
-  {
-    const page = await boot(null);
-    check('no save: no notice', !(await modalOpen(page)));
+    const page = await boot({}, '?play');
     await page.evaluate(() => {
-      window.CHEMWORKS.game.state.budget = 1234;
+      Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+      window.CHEMWORKS.game.state.budget = 77;
       window.CHEMWORKS.game.save();
     });
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => !!window.CHEMWORKS);
-    const budget = await page.evaluate(() => window.CHEMWORKS.game.state.budget);
-    check('good save: loads with no copy made', budget === 1234 && (await stored(page)).copies.length === 0 && !(await modalOpen(page)));
+    check('full storage: player is told', /could not be saved/.test(await text(page, '#toasts')));
+    await page.browserContext().close();
+  }
 
+  {
+    const page = await boot({}, '?play');
     // Read the instrument itself: stand a vessel at the sample port and watch its screen.
     const read = (volume, molar) =>
       page.evaluate(

@@ -11,9 +11,13 @@ export function uid(prefix = 'id') {
   return `${prefix}-${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function createInitialState() {
+/** A new lab. mode 'contracts' is the game with money and deadlines; 'sandbox' has neither. */
+export function createInitialState({ name = 'My lab', mode = 'contracts' } = {}) {
   return {
     version: 1,
+    name,
+    mode,
+    savedAt: null,
     budget: 500,
     clock: 0, // minutes since 08:00 day 1
     inventory: [
@@ -147,58 +151,36 @@ function refitGlassware(s) {
   }
 }
 
-/**
- * Read the save and return the state. If the save could not be read, the lab
- * starts fresh and the state carries a non-enumerable `unreadableSave` (so it is
- * never saved itself): 'kept' when the old save was copied to its own key, or
- * 'locked' when it could not be copied and so must not be written over.
- */
-export function loadState() {
-  let raw = null;
-  try {
-    raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw);
-    if (parsed?.version !== 1) throw new Error(`Unknown save version: ${parsed?.version}`);
-    const rev = parsed.glasswareRev || 1;
-    if (rev < 2) refitGlassware(parsed);
-    if (rev < 3) addStandAndClamps(parsed);
-    parsed.glasswareRev = GLASSWARE_REV;
-    // Merge in any newly added top-level fields without losing the save.
-    const base = createInitialState();
-    return {
-      ...base,
-      ...parsed,
-      contracts: { ...base.contracts, ...(parsed.contracts || {}) },
-      stats: { ...base.stats, ...(parsed.stats || {}) },
-    };
-  } catch (err) {
-    console.warn('[CHEMWORKS] Save could not be read, starting fresh.', err);
-    return Object.defineProperty(createInitialState(), 'unreadableSave', { value: keepUnreadableSave(raw) ? 'kept' : 'locked' });
-  }
-}
-
-/** Copy a save that could not be read to a key of its own, so the next autosave cannot destroy it. */
-function keepUnreadableSave(raw) {
-  if (!raw) return false;
-  try {
-    const key = `${SAVE_KEY}.unreadable-${Date.now()}`;
-    localStorage.setItem(key, raw);
-    return localStorage.getItem(key) === raw;
-  } catch (err) {
-    console.warn('[CHEMWORKS] Could not copy the unreadable save', err);
-    return false;
-  }
+/** Turn the text of a save into a state, refitting saves from older versions. Throws if it cannot be read. */
+export function parseSave(raw) {
+  const parsed = JSON.parse(raw);
+  if (parsed?.version !== 1) throw new Error(`Unknown save version: ${parsed?.version}`);
+  const rev = parsed.glasswareRev || 1;
+  if (rev < 2) refitGlassware(parsed);
+  if (rev < 3) addStandAndClamps(parsed);
+  parsed.glasswareRev = GLASSWARE_REV;
+  // Merge in any newly added top-level fields without losing the save.
+  const base = createInitialState();
+  return {
+    ...base,
+    ...parsed,
+    contracts: { ...base.contracts, ...(parsed.contracts || {}) },
+    stats: { ...base.stats, ...(parsed.stats || {}) },
+  };
 }
 
 export class Game {
   constructor(state) {
     this.state = state;
-    this.unreadableSave = state.unreadableSave || null;
-    this.saveLocked = this.unreadableSave === 'locked'; // an unreadable save with no copy is still under SAVE_KEY
+    this.key = null; // where this lab is saved
+    this.playing = false; // on the play screen time stands still and nothing is saved
+    this.saveFailed = false;
     this.listeners = new Set();
-    this._dirty = false;
-    this._lastSave = 0;
+  }
+
+  /** Free play: nothing costs money, everything is unlocked, and there are no contracts. */
+  get sandbox() {
+    return this.state.mode === 'sandbox';
   }
 
   subscribe(fn) {
@@ -221,12 +203,15 @@ export class Game {
   }
 
   save() {
-    if (this.saveLocked) return;
+    if (!this.playing) return;
+    this.state.savedAt = Date.now();
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
-      this._lastSave = performance.now();
+      localStorage.setItem(this.key, JSON.stringify(this.state));
+      this.saveFailed = false;
     } catch (err) {
       console.warn('[CHEMWORKS] Could not persist save', err);
+      if (!this.saveFailed) this.notify('This lab could not be saved. Delete a saved lab in the menu to make room.', 'red', 'SAVES');
+      this.saveFailed = true;
     }
   }
 
@@ -262,6 +247,17 @@ export class Game {
     entry.qty -= qty;
     if (entry.qty <= 1e-9) this.state.inventory.splice(idx, 1);
     return true;
+  }
+
+  /** Put store packs into the lab. Reagents are stocked in measured units (mL / g); one pack holds `pack` of them. */
+  stockPacks(itemId, qty) {
+    const def = ITEMS[itemId];
+    if (itemId === 'bottlePack') {
+      for (let i = 0; i < qty * (def?.pack || 1); i++) this.addBottle();
+      return;
+    }
+    this.addInventory(itemId, def?.kind === 'reagent' ? qty * (def.pack || 1) : qty);
+    for (const [id, n] of Object.entries(def?.includes || {})) this.addInventory(id, n * qty);
   }
 
   /* ---------------- bottles ---------------- */
@@ -305,18 +301,7 @@ export class Game {
     if (idx < 0) return false;
     const delivery = this.state.deliveries[idx];
     if (this.state.clock < delivery.eta) return false;
-    for (const line of delivery.items) {
-      if (line.itemId === 'bottlePack') {
-        const bottlesPerPack = ITEMS.bottlePack?.pack || 1;
-        for (let i = 0; i < line.qty * bottlesPerPack; i++) this.addBottle();
-      } else {
-        // Reagents are stocked in measured units (mL / g); one store pack delivers `pack` units.
-        const def = ITEMS[line.itemId];
-        const qty = def && def.kind === 'reagent' ? line.qty * (def.pack || 1) : line.qty;
-        this.addInventory(line.itemId, qty);
-        for (const [id, n] of Object.entries(def?.includes || {})) this.addInventory(id, n * line.qty);
-      }
-    }
+    for (const line of delivery.items) this.stockPacks(line.itemId, line.qty);
     this.state.deliveries.splice(idx, 1);
     this.state.stats.unpacked += 1;
     this.notify('Delivery unpacked. The items are in Inventory.', 'green', 'LOGISTICS');
@@ -377,29 +362,13 @@ export class Game {
   }
 
   isUnlocked(item) {
-    if (!item || !item.unlock) return true;
+    if (!item || !item.unlock || this.sandbox) return true;
     return this.hasCompleted(item.unlock);
-  }
-
-  reset() {
-    try {
-      localStorage.removeItem(SAVE_KEY);
-    } catch {
-      /* ignore */
-    }
-    this.saveLocked = false; // the player chose to delete the old save
-    this.state = createInitialState();
-    this.commit();
   }
 
   /* ---------------- display helpers ---------------- */
   clockLabel() {
-    const total = START_MINUTE + this.state.clock;
-    const day = Math.floor(total / 1440) + 1;
-    const mins = Math.floor(total % 1440);
-    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
-    const mm = String(Math.floor(mins % 60)).padStart(2, '0');
-    return `Day ${day}, ${hh}:${mm}`;
+    return clockLabel(this.state.clock);
   }
 
   deadlineLabel(deadline) {
@@ -413,6 +382,15 @@ export class Game {
     }
     return `${h}h ${String(m).padStart(2, '0')}m left`;
   }
+}
+
+export function clockLabel(clock) {
+  const total = START_MINUTE + clock;
+  const day = Math.floor(total / 1440) + 1;
+  const mins = Math.floor(total % 1440);
+  const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+  const mm = String(Math.floor(mins % 60)).padStart(2, '0');
+  return `Day ${day}, ${hh}:${mm}`;
 }
 
 export function formatMoney(n) {

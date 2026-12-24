@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 
-const URL = process.argv[2] || 'http://localhost:4173/';
+const URL = process.argv[2] || 'http://localhost:4173/?play';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOTS = path.resolve('scripts/shots');
 const browser = await puppeteer.launch({
@@ -65,9 +65,9 @@ const state = () =>
   });
 
 try {
-  await page.goto(URL, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
   await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle0' });
+  await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
   await sleep(1000);
 

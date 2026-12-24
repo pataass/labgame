@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 import fs from 'node:fs';
 
-const URL = process.argv[2] || 'http://localhost:4173/';
+const URL = process.argv[2] || 'http://localhost:4173/?play';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOTS = path.resolve('scripts/shots');
 fs.mkdirSync(SHOTS, { recursive: true });

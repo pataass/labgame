@@ -61,8 +61,39 @@ button, input, select { font: inherit; color: inherit; }
 .stat-value { font-weight: 600; white-space: nowrap; }
 .stat.lead { display: block; margin-bottom: 6px; }
 .stat.lead .stat-value { display: block; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
-#btn-reset { background: transparent; border-color: rgba(255, 255, 255, 0.4); color: #fff; }
-#btn-reset:hover { background: rgba(255, 255, 255, 0.12); }
+#lab-name { margin-top: 2px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #c0cef2; overflow-wrap: anywhere; }
+#rail .btn { background: transparent; border-color: rgba(255, 255, 255, 0.4); color: #fff; }
+#rail .btn:hover { background: rgba(255, 255, 255, 0.12); }
+#rail .btn + .btn { margin-top: 8px; }
+body.sandbox .contracts-only { display: none; }
+
+/* ---------- Play screen ---------- */
+/* The panel stands where the rail is; the lab you would continue shows beside it. */
+#start { display: none; }
+body.at-start { --start-w: clamp(400px, 38vw, 540px); --panel-w: 0px; }
+body.at-start #app { grid-template-columns: var(--start-w) minmax(0, 1fr); }
+body.at-start :is(#rail, #bench-side, #bench-hud, #fp-layer) { visibility: hidden; }
+body.at-start #start {
+  position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--start-w);
+  display: flex; flex-direction: column; background: var(--porcelain);
+}
+.start-head { padding: 44px 32px 32px; background: var(--cobalt-deep); color: #fff; }
+.start-head h1 { margin: 0 0 22px; font-size: 48px; font-weight: 750; letter-spacing: -0.035em; line-height: 1; }
+.start-head p { margin: 0; color: #d5dff7; }
+.start-head :focus-visible { outline-color: #fff; }
+.start-go, .start-new button {
+  display: grid; gap: 3px; align-content: start; width: 100%; padding: 14px 16px;
+  border: 1px solid transparent; border-radius: var(--radius); background: var(--tile); color: var(--ink); text-align: left; cursor: pointer;
+}
+.start-go b { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; color: var(--cobalt-deep); }
+.start-go:hover { background: var(--cobalt-wash); }
+.start-go span, .start-new span { font-size: 13px; color: var(--steel); }
+.start-body { flex: 1; min-height: 0; overflow-y: auto; padding: 26px 32px 32px; scrollbar-width: thin; }
+.start-new { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 28px; }
+.start-new b { font-size: 15px; font-weight: 650; }
+.start-new button:hover { border-color: var(--cobalt); }
+.rows > .save { display: grid; gap: 10px; }
+.save b { overflow-wrap: anywhere; }
 
 /* ---------- Views ---------- */
 #views { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
@@ -220,6 +251,7 @@ input[type='range'] { width: 100%; margin: 8px 0 0; accent-color: var(--cobalt);
 
 /* ---------- Store ---------- */
 .layout-store { display: grid; grid-template-columns: 156px minmax(0, 1fr) 292px; gap: 24px; align-items: start; }
+body.sandbox .layout-store { grid-template-columns: 156px minmax(0, 1fr); }
 .cat-list { position: sticky; top: 0; display: grid; gap: 2px; }
 .cat-btn {
   display: flex; justify-content: space-between; padding: 8px 10px; border: 0; border-radius: var(--radius);
@@ -351,6 +383,7 @@ input[type='range'] { width: 100%; margin: 8px 0 0; accent-color: var(--cobalt);
 /* ---------- Messages ---------- */
 #toasts { position: fixed; left: 210px; bottom: 62px; z-index: 100; display: flex; flex-direction: column; gap: 8px; width: 330px; pointer-events: none; }
 body.fp-locked #toasts { left: 14px; }
+body.at-start #toasts { left: auto; right: 24px; bottom: 24px; }
 #app:has(.view.active.page) ~ #toasts { left: auto; right: 24px; bottom: 24px; }
 .toast { padding: 10px 14px; border-radius: var(--radius); background: var(--ink); color: #fff; box-shadow: 0 4px 16px rgba(4, 12, 24, 0.35); animation: toast-in 0.18s ease-out; }
 .toast.green { background: var(--green); }
@@ -393,7 +426,7 @@ body.fp-locked #toasts { left: 14px; }
 @media (max-width: 1240px) {
   :root { --panel-w: 316px; }
   .layout-store { grid-template-columns: 140px minmax(0, 1fr); }
-  .layout-store > :last-child { grid-column: 1 / -1; }
+  .layout-store > .cart-col { grid-column: 1 / -1; }
   .label-layout { grid-template-columns: 1fr 1fr; }
   .label-preview-wrap { grid-row: 1; grid-column: 2; }
 }

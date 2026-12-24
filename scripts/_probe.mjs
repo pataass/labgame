@@ -1,6 +1,6 @@
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
-const URL = 'http://localhost:4173/';
+const URL = 'http://localhost:4173/?play';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,

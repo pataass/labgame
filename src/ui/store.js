@@ -34,7 +34,10 @@ export function createStoreUI(game, ctx) {
       game.notify(`${item.name} is locked. Complete contract #${item.unlock.slice(1)} first.`, 'amber', 'SUPPLIER');
       return;
     }
-    game.state.cart[id] = (game.state.cart[id] || 0) + qty;
+    if (game.sandbox) {
+      game.stockPacks(id, qty);
+      game.notify(`${item.name} is in Inventory.`, 'green', 'SUPPLIER');
+    } else game.state.cart[id] = (game.state.cart[id] || 0) + qty;
     game.commit();
   }
 
@@ -109,7 +112,7 @@ export function createStoreUI(game, ctx) {
   function renderGrades(grades, item) {
     const label = item.grade ? 'Purity grade' : 'Brand';
     return `<div class="grade-list" role="group" aria-label="${label}">${grades.map((g) => `<button class="grade ${g.id === item.id ? 'active' : ''}" aria-pressed="${g.id === item.id}" data-store-action="grade" data-id="${esc(g.id)}">
-      <span class="grade-name">${esc(g.grade || g.brand)}</span><span class="grade-assay">${esc(g.assay || (g.supplier === g.brand ? '' : g.supplier))}</span><span class="grade-price">${formatMoney(g.price)}${g.pack ? ` / ${esc(formatPack(g))}` : ''}</span>
+      <span class="grade-name">${esc(g.grade || g.brand)}</span><span class="grade-assay">${esc(g.assay || (g.supplier === g.brand ? '' : g.supplier))}</span><span class="grade-price">${esc([!game.sandbox && formatMoney(g.price), g.pack && formatPack(g)].filter(Boolean).join(' / '))}</span>
     </button>`).join('')}</div>`;
   }
 
@@ -127,7 +130,7 @@ export function createStoreUI(game, ctx) {
           <div class="item-name">${esc(item.name)}</div>
           <div class="item-cs">${esc(item.nameCs)}</div>
         </div>
-        <div class="item-price">${formatMoney(item.price)}</div>
+        ${game.sandbox ? '' : `<div class="item-price">${formatMoney(item.price)}</div>`}
       </div>
       ${item.substance ? `<div class="item-structure" aria-hidden="true">${structureSvg(item.substance)}</div>` : ''}
       <div class="item-desc">${esc(item.desc)}</div>
@@ -141,7 +144,7 @@ export function createStoreUI(game, ctx) {
           <button class="btn small" data-store-action="sheet" data-id="${esc(item.id)}" aria-label="Data sheet: ${esc(item.name)}">Data sheet</button>
           ${locked
             ? `<button class="btn small" disabled>Locked</button>`
-            : `<button class="btn small ${inCart ? '' : 'primary'}" data-store-action="add" data-id="${esc(item.id)}">${inCart ? `In cart: ${inCart}` : 'Add to cart'}</button>`}
+            : `<button class="btn small ${inCart ? '' : 'primary'}" data-store-action="add" data-id="${esc(item.id)}">${game.sandbox ? 'Take' : inCart ? `In cart: ${inCart}` : 'Add to cart'}</button>`}
         </span>
       </div>
     </div>`;
@@ -185,7 +188,7 @@ export function createStoreUI(game, ctx) {
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
         <h1 class="page-title">Store</h1>
-        <button class="btn" data-store-action="go-contracts">See what contracts need</button>
+        ${game.sandbox ? '' : '<button class="btn" data-store-action="go-contracts">See what contracts need</button>'}
       </div>
       <div class="layout-store">
         <div class="cat-list">
@@ -197,7 +200,7 @@ export function createStoreUI(game, ctx) {
           ${suppliers.length > 1 ? `<div class="chip-row" role="group" aria-label="Supplier">${chip('', 'All suppliers')}${suppliers.map((s) => chip(s, s)).join('')}</div>` : ''}
           <div class="item-grid ${category === 'reagents' ? 'wide' : ''}">${items.map(renderItem).join('')}</div>
         </div>
-        <div>${renderCart()}</div>
+        ${game.sandbox ? '' : `<div class="cart-col">${renderCart()}</div>`}
       </div>
     </div>`;
     root.querySelector('.scroll-view').scrollTop = scroll;

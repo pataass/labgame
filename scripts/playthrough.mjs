@@ -5,7 +5,7 @@ import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 import fs from 'node:fs';
 
-const URL = process.argv[2] || 'http://localhost:4173/';
+const URL = process.argv[2] || 'http://localhost:4173/?play';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const SHOTS = path.resolve('scripts/shots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -202,9 +202,9 @@ function printChecks(name, ship) {
 }
 
 try {
-  await page.goto(URL, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.goto(URL, { waitUntil: 'load', timeout: 30000 });
   await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle0' });
+  await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
   await sleep(800);
   await installHelpers();
@@ -412,7 +412,7 @@ try {
   console.log('FINAL:', JSON.stringify({ budget: snap.budget, completed: snap.completed, active: snap.active, failed: snap.failed, bottles: snap.bottles.length }));
 
   // persistence check: reload and confirm state survives
-  await page.reload({ waitUntil: 'networkidle0' });
+  await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => !!window.CHEMWORKS, { timeout: 15000 });
   await sleep(800);
   const after = await page.evaluate(() => {

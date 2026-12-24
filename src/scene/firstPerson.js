@@ -285,7 +285,7 @@ export class FirstPersonController {
   }
 
   _keyDown(e) {
-    if (this._isTyping(e)) return;
+    if (!this.game.playing || this._isTyping(e)) return;
     if (e.code === 'Tab') {
       if (this.isLocked) {
         e.preventDefault();

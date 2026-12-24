@@ -6,24 +6,25 @@
     <title>CHEMWORKS: Contract Chemistry Lab</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312338a'/%3E%3Cpath d='M13 5h6v9l6 10a3 3 0 0 1-2.6 4.5H9.6A3 3 0 0 1 7 24l6-10V5z' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cpath d='M10.5 20h11l2.4 4H8.1z' fill='%23ff7dbd'/%3E%3C/svg%3E" />
   </head>
-  <body>
+  <body class="at-start">
     <div id="app">
       <header id="rail">
-        <div class="brand">Chemworks</div>
+        <div class="brand">Chemworks<div id="lab-name"></div></div>
         <nav id="tabs">
           <button class="tab active" data-view="bench" aria-current="page">Bench</button>
           <button class="tab" data-view="store">Store <span class="badge" id="badge-cart" title="Items in the cart" hidden>0</span></button>
           <button class="tab" data-view="inventory">Inventory <span class="badge" id="badge-deliveries" title="Deliveries" hidden>0</span></button>
-          <button class="tab" data-view="contracts">Contracts <span class="badge" id="badge-contracts" title="Active contracts" hidden>0</span></button>
+          <button class="tab contracts-only" data-view="contracts">Contracts <span class="badge" id="badge-contracts" title="Active contracts" hidden>0</span></button>
           <button class="tab" data-view="labeler">Label printer</button>
         </nav>
         <div class="railstats">
           <div class="stat lead"><span class="stat-label">Budget</span><span class="stat-value" id="stat-budget">$500</span></div>
           <div class="stat"><span class="stat-label">Lab clock</span><span class="stat-value" id="stat-clock">Day 1, 08:00</span></div>
-          <div class="stat"><span class="stat-label">Deliveries</span><span class="stat-value" id="stat-deliveries">0</span></div>
-          <div class="stat"><span class="stat-label">Contracts done</span><span class="stat-value" id="stat-contracts">0</span></div>
+          <div class="stat contracts-only"><span class="stat-label">Deliveries</span><span class="stat-value" id="stat-deliveries">0</span></div>
+          <div class="stat contracts-only"><span class="stat-label">Contracts done</span><span class="stat-value" id="stat-contracts">0</span></div>
         </div>
-        <button class="btn" id="btn-reset" title="Delete the save and start over">New lab</button>
+        <button class="btn" id="btn-save-copy" title="The lab itself is saved as you play">Save a copy</button>
+        <button class="btn" id="btn-menu">Menu</button>
       </header>
 
       <main id="views">
@@ -51,6 +52,7 @@
         <section id="view-labeler" class="view page"></section>
       </main>
     </div>
+    <section id="start" aria-label="Play screen"></section>
     <div id="toasts"></div>
     <div id="modal-root"></div>
     <script type="module" src="/src/main.js"></script>

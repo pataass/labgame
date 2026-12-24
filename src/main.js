@@ -2,7 +2,8 @@
    CHEMWORKS — bootstrap, game loop, tab wiring
    ============================================================ */
 import './style.css';
-import { Game, loadState, formatMoney } from './state.js';
+import { Game, createInitialState, formatMoney } from './state.js';
+import { listSaves, freeKey, nextName } from './saves.js';
 import { ITEMS, getItem } from './data/catalog.js';
 import { baseId } from './data/glassDims.js';
 import { CONTRACTS, availableContracts } from './data/contracts.js';
@@ -20,11 +21,13 @@ import { createStoreUI } from './ui/store.js';
 import { createInventoryUI } from './ui/inventory.js';
 import { createContractsUI } from './ui/contracts.js';
 import { createLabelerUI } from './ui/labeler.js';
+import { createStartScreen } from './ui/start.js';
 import { createStations } from './scene/stations.js';
 import { FirstPersonController } from './scene/firstPerson.js';
 
 /* ---------------- DOM refs ---------------- */
 const $ = (id) => document.getElementById(id);
+const elLabName = $('lab-name');
 const elBudget = $('stat-budget');
 const elClock = $('stat-clock');
 const elDeliveries = $('stat-deliveries');
@@ -34,10 +37,9 @@ const badgeDeliveries = $('badge-deliveries');
 const badgeContracts = $('badge-contracts');
 const elTabs = $('tabs');
 const toastsEl = $('toasts');
-const modalRoot = $('modal-root');
 
 /* ---------------- core objects ---------------- */
-const game = new Game(loadState());
+const game = new Game(createInitialState());
 const lab = new LabScene($('canvas-wrap'));
 
 let benchPanel = null;
@@ -179,6 +181,7 @@ function shipContract(contractId, bottleUid) {
 }
 
 function getTutorialSteps() {
+  if (game.sandbox) return []; // the guide leads to the first contract
   const nodes = [...apparatus.nodes.values()];
   // Unpacked bottles leave the inventory, and the wash is used up once it is poured.
   const hasEthanol = (o) => (o.contents?.ethanol || 0) > 0;
@@ -244,15 +247,12 @@ const ctx = {
 /* ---------------- UI modules ---------------- */
 /* ---------------- physical stations + first-person walk mode ---------------- */
 const stations = createStations(lab, game, apparatus, ctx);
-// The stations come first: glassware saved on the balance needs its pan to stand on.
-apparatus.loadFromState(game.state.placements, game.state.connections);
 benchPanel = new BenchPanel(ctx);
 const fp = new FirstPersonController(lab, game, ctx, stations);
 lab.stations = stations;
 lab.interactables = [];
 ctx.stations = stations;
 ctx.fp = fp;
-fp.restoreHeldItem();
 
 ui.store = createStoreUI(game, ctx);
 ui.inventory = createInventoryUI(game, ctx);
@@ -284,7 +284,8 @@ function showToast({ message, kind = 'info', title = '' }) {
 /* ---------------- header + live countdowns ---------------- */
 function updateHeader() {
   const s = game.state;
-  elBudget.textContent = formatMoney(s.budget);
+  elLabName.textContent = s.name;
+  elBudget.textContent = game.sandbox ? 'No limit' : formatMoney(s.budget);
   elClock.textContent = game.clockLabel();
   elDeliveries.textContent = String(s.deliveries.length);
   elContracts.textContent = String(s.contracts.completed.length);
@@ -339,67 +340,94 @@ elTabs.addEventListener('click', (e) => {
   switchTab(btn.dataset.view);
 });
 
-/* ---------------- reset modal ---------------- */
-function openResetModal() {
-  modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 class="modal-title" style="margin:0">Delete this save and start a new lab?</h2></div>
-    <div class="modal-body">
-      <p>Your budget, inventory, bottles, deliveries, contracts and assembled apparatus are erased. You start again with the starter kit and $500. This cannot be undone.</p>
-    </div>
-    <div class="modal-foot">
-      <button class="btn" data-reset-action="cancel">Cancel</button>
-      <button class="btn danger" data-reset-action="confirm">Delete save</button>
-    </div>
-  </div></div>`;
-}
-function openUnreadableSaveModal(kind) {
-  const detail =
-    kind === 'kept'
-      ? 'A copy of the old save was kept and will not be overwritten. This is a new lab, and it saves as usual.'
-      : 'The old save could not be copied, so it is left as it is and this lab is not being saved. To save again, press New lab, which deletes the old save.';
-  modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 class="modal-title" style="margin:0">Your save could not be read</h2></div>
-    <div class="modal-body"><p>${detail}</p></div>
-    <div class="modal-foot">
-      <button class="btn" data-reset-action="cancel">OK</button>
-    </div>
-  </div></div>`;
-}
-function closeResetModal() {
-  modalRoot.innerHTML = '';
-}
-function doReset() {
-  closeResetModal();
-  game.reset();
+/* ---------------- play screen and saved labs ---------------- */
+/** Put a lab into the scene. The stations are there already: glassware saved on the balance needs its pan to stand on. */
+function loadLab({ key, state }) {
+  game.key = key;
+  game.state = state;
+  toastsEl.replaceChildren(); // messages about the lab before
+  document.body.classList.toggle('sandbox', game.sandbox);
   fp.reset();
-  apparatus.loadFromState(game.state.placements, game.state.connections);
+  apparatus.loadFromState(state.placements, state.connections);
   stations.reset();
-  sim._lastNotice.clear(); // the clock starts again at 0, so old notice times would mute warnings
-  benchPanel?.refresh(true);
+  sim._lastNotice.clear(); // this lab has its own clock, so old notice times would mute warnings
+  fp.restoreHeldItem();
+  benchPanel.refresh(true);
   updateHeader();
-  updateLiveTexts();
-  if (current.view !== 'bench') switchTab(current.view);
-  game.notify('You have the starter kit and a $500 budget.', 'amber', 'NEW LAB');
 }
-$('btn-reset').addEventListener('click', openResetModal);
-modalRoot.addEventListener('click', (e) => {
-  if (e.target.classList.contains('modal-back')) {
-    if (modalRoot.querySelector('[data-reset-action]')) closeResetModal();
+
+/** What the play screen shows behind it: the lab that Continue opens, or a new one. */
+function loadLastLab() {
+  if (!listSaves().some((s) => s.state && tryLoad(s))) loadLab({ key: null, state: createInitialState() });
+}
+
+/** Load a saved lab; false if it can be read but not built. Its save is left alone. */
+function tryLoad(save) {
+  try {
+    loadLab(save);
+    return true;
+  } catch (err) {
+    console.warn('[CHEMWORKS] Could not open the lab', err);
+    return false;
+  }
+}
+
+function setPlaying(on) {
+  game.playing = on;
+  document.body.classList.toggle('at-start', !on);
+  $('app').inert = !on;
+  switchTab('bench');
+}
+
+function playLab(save) {
+  // The loaded lab may be ahead of its save if the storage was full.
+  if (save.key !== game.key && !tryLoad(save)) {
+    loadLastLab();
+    game.notify(`${save.state.name} could not be opened. Its save was not changed.`, 'red', 'SAVES');
     return;
   }
-  const btn = e.target.closest('[data-reset-action]');
-  if (!btn) return;
-  if (btn.dataset.resetAction === 'cancel') closeResetModal();
-  else if (btn.dataset.resetAction === 'confirm') doReset();
+  setPlaying(true);
+  game.save();
+}
+
+function startLab(mode) {
+  loadLab({ key: freeKey(), state: createInitialState({ name: nextName(mode), mode }) });
+  setPlaying(true);
+  game.save();
+  game.notify(game.sandbox ? 'Everything in the store is free. Take what you need.' : 'You have the starter kit and a $500 budget.', 'amber', 'NEW LAB');
+}
+
+function openMenu() {
+  apparatus.syncToState(true);
+  setPlaying(false);
+  start.render();
+}
+
+const start = createStartScreen(game, {
+  play: playLab,
+  start: startLab,
+  renamed(save, name) {
+    if (save.key === game.key) game.state.name = name;
+  },
+  deleted(save) {
+    if (save.key === game.key) loadLastLab();
+  },
 });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && modalRoot.querySelector('[data-reset-action]')) closeResetModal();
+$('btn-menu').addEventListener('click', openMenu);
+$('btn-save-copy').addEventListener('click', () => {
+  apparatus.syncToState(true);
+  start.askCopy(game.state);
 });
 
 /* ---------------- boot ---------------- */
-updateHeader();
-switchTab('bench');
-if (game.unreadableSave) openUnreadableSaveModal(game.unreadableSave);
+loadLastLab();
+setPlaying(false);
+start.render();
+// ?play skips the play screen, for the test scripts and for development.
+if (new URLSearchParams(location.search).has('play')) {
+  if (!game.key) game.key = freeKey();
+  setPlaying(true);
+}
 
 let uiTimer = 0;
 let saveTimer = 0;
@@ -407,11 +435,12 @@ let lastT = 0;
 
 lab.start((dt, t) => {
   lastT = t;
+  apparatus.tick(dt, t);
+  stations.update(dt, t);
+  if (!game.playing) return;
   game.tickClock(dt);
   sim.tick(dt);
-  apparatus.tick(dt, t);
   fp.update(dt, t);
-  stations.update(dt, t);
   benchPanel?.update(dt);
 
   uiTimer += dt;

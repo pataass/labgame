@@ -1002,6 +1002,10 @@ export function createStations(lab, game, apparatus, ctx) {
   function shipParcel() {
     const b = boxState;
     if (!b.sealed || b.shipping) return false;
+    if (game.sandbox) {
+      game.notify('A sandbox lab has no contracts, so nobody is waiting for this parcel.', 'amber', 'SHIPPING');
+      return false;
+    }
     const bottle = game.getBottle(b.bottleUid);
     if (!bottle) {
       game.notify('The parcel has no shipping bottle inside.', 'amber', 'SHIPPING');
@@ -1268,7 +1272,7 @@ export function createStations(lab, game, apparatus, ctx) {
     const cartCount = Object.values(s.cart || {}).reduce((a, b) => a + (Number(b) || 0), 0);
     terminal.screen.redraw({
       clock: game.clockLabel(),
-      budget: formatMoney(s.budget),
+      budget: game.sandbox ? 'NO LIMIT' : formatMoney(s.budget),
       contracts: s.contracts.active.length,
       deliveries: s.deliveries.length,
       cart: cartCount,

@@ -262,7 +262,7 @@ export function createLabelerUI(game, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title">Label printer</h1>
-          <div class="page-sub">Shipping compares the label with what is measured in the bottle.</div>
+          <div class="page-sub contracts-only">Shipping compares the label with what is measured in the bottle.</div>
         </div>
       </div>
 
@@ -316,7 +316,7 @@ export function createLabelerUI(game, ctx) {
                   ${diamondHTML(g.code)}<span class="hazard-name">${esc(g.name)}</span>
                 </button>`).join('')}
               </div>
-              <p class="sel-note">Each contract lists the pictograms it requires. An extra pictogram fails the inspection, and so does a missing one.</p>
+              <p class="sel-note contracts-only">Each contract lists the pictograms it requires. An extra pictogram fails the inspection, and so does a missing one.</p>
             </div>
           </div>
         </div>
@@ -341,7 +341,7 @@ export function createLabelerUI(game, ctx) {
             </div>
           </div>
 
-          <div class="sheet">
+          <div class="sheet contracts-only">
             <h2>What the inspection checks</h2>
             <div>
               <div class="check-list">
@@ -358,7 +358,7 @@ export function createLabelerUI(game, ctx) {
             </div>
           </div>
 
-          ${bottle.label ? '<button class="btn block" data-label-action="go-contracts">Ship it from Contracts</button>' : ''}
+          ${bottle.label ? '<button class="btn block contracts-only" data-label-action="go-contracts">Ship it from Contracts</button>' : ''}
         </div>
       </div>
     </div>`;

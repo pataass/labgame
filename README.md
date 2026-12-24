@@ -11,7 +11,9 @@ npm run build      # production bundle in dist/
 npm run preview    # serve dist/ (http://localhost:4173)
 ```
 
-Progress is saved automatically to `localStorage` (`chemworks.save.v1`). **NEW LAB** in the header resets the save.
+The game opens on a play screen: continue the lab you played last, start a new one, or open, rename, copy or delete a saved lab. Every lab saves itself as you play. **Save a copy** in the side menu keeps the lab as it is now under a name of its own, and **Menu** goes back to the play screen. Saves live in `localStorage` (`chemworks.save.v1` and `chemworks.save.v1.*`).
+
+There are two kinds of lab. **Contracts** is the game described below. **Sandbox** is free play: everything in the store is free, unlocked and there at once, and there are no contracts or deadlines.
 
 ### Windows .exe
 
@@ -57,13 +59,15 @@ $500 budget, a 250 mL round-bottom flask seated on a heating mantle, a retort st
 index.html               app shell: header, tabs, five views
 src/main.js              bootstrap, frame loop, tab switching, ctx actions, tutorial, toasts
 src/style.css            white enamel and cobalt theme (#e8eef1, #1b46b4), phenolphthalein pink #b8156a for attention
-src/state.js             central Game state: budget, inventory, bottles, deliveries, contracts, persistence
+src/state.js             central Game state: budget, inventory, bottles, deliveries, contracts, reading old saves
+src/saves.js             the list of saved labs in localStorage
 src/data/catalog.js      glassware / hardware / reagents (English + Czech tooltip, NS specs, prices, GHS)
 src/data/contracts.js    contract definitions and requirements
 src/scene/labScene.js    renderer, studio lighting, RoomEnvironment reflections, epoxy workbench, OrbitControls
 src/scene/glassware.js   procedural borosilicate glassware (MeshPhysicalMaterial transmission, frosted NS collars)
 src/scene/apparatus.js   bench apparatus graph, snapping, dragging, supports, serialization
 src/sim/chemistry.js     thermal/phase/pH tick, distillation, neutralization, overpressure, shipment validation
+src/ui/start.js          play screen: continue, new lab, saved labs
 src/ui/bench.js          bench HUD, apparatus panel, heater/reagent/burette controls, lab notebook
 src/ui/store.js          supplier catalog, cart, checkout, delivery queue
 src/ui/inventory.js      deliveries, equipment, reagents, bottles
@@ -73,4 +77,4 @@ src/ui/labeler.js        interactive GHS label generator
 
 ## Verification scripts
 
-`scripts/smoke.mjs` (UI-driven Contract #1 loop), `scripts/playthrough.mjs` (all five contracts end-to-end, including persistence after reload) and `scripts/pointertest.mjs` (real mouse click-select, click-to-snap, drag and deselect) drive the built app in headless Chrome via `puppeteer-core`. Start `npm run preview` first, then run e.g. `node scripts/playthrough.mjs`. The scripts expect Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe` and write screenshots to `scripts/shots/`.
+`scripts/smoke.mjs` (UI-driven Contract #1 loop), `scripts/playthrough.mjs` (all five contracts end-to-end, including persistence after reload) and `scripts/pointertest.mjs` (real mouse click-select, click-to-snap, drag and deselect) drive the built app in headless Chrome via `puppeteer-core`. `scripts/savetest.mjs` covers the play screen, saved labs and sandbox mode. The scripts open the game with `?play`, which skips the play screen. Start `npm run preview` first, then run e.g. `node scripts/playthrough.mjs`. The scripts expect Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe` and write screenshots to `scripts/shots/`.

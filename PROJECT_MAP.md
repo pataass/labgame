@@ -25,7 +25,8 @@ C:\games\labgame\
 ├── refs-/                  # [gitignored] Reference photos of the glassware and destilace.jpg
 ├── src/
 │   ├── main.js             # Bootstrap: Game/LabScene/Apparatus/Sim/UI wiring, frame loop, tab switching
-│   ├── state.js            # Game class: localStorage save/load, budget, inventory, deliveries, contracts, clock
+│   ├── state.js            # Game class: budget, inventory, deliveries, contracts, clock, saving; parseSave() migrates old saves
+│   ├── saves.js            # The saved labs in localStorage: list, free key, copy, delete
 │   ├── style.css           # White enamel and cobalt theme (#e8eef1, #1b46b4), pink #b8156a for attention; first-person hides rail and panel
 │   ├── assets/
 │   │   ├── chem/           # 2D structures (SVG, generated from PubChem)
@@ -53,6 +54,7 @@ C:\games\labgame\
 │   ├── sim/
 │   │   └── chemistry.js    # ChemistrySim: heating/boiling/distillation path, distilled-in-lab record, overpressure, titration, pH, validateShipment
 │   └── ui/
+│       ├── start.js        # Play screen: continue, new contract or sandbox lab, rename/copy/delete saved labs
 │       ├── bench.js        # BenchPanel: selected piece with graduated tube, heater/burette/clamp controls, stock (drag or click), first-contract guide
 │       ├── store.js        # Supplier catalog, grade and maker picker, supplier filter, cart, checkout
 │       ├── dataSheet.js    # Data sheet dialogs for substances and glassware
@@ -67,7 +69,7 @@ C:\games\labgame\
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
 │   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
-│   ├── savetest.mjs        # Unreadable saves are kept; UV-Vis reading follows concentration, not volume
+│   ├── savetest.mjs        # Play screen, saved labs, sandbox mode, unreadable and old saves; UV-Vis reads concentration
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
 └── dist/                   # Vite build output (gitignored)
@@ -79,7 +81,9 @@ C:\games\labgame\
 
 **Game loop / render loop:** `LabScene.start(onFrame)` runs a `requestAnimationFrame` loop. Each frame calls `game.tickClock(dt)`, `sim.tick(dt)`, `apparatus.tick(dt,t)`, `fp.update(dt,t)`, `stations.update(dt,t)`, `benchPanel.update(dt)`, then renders the Three.js scene. Save to `localStorage` every 8 seconds.
 
-**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `commit(save)` persists to `localStorage` and emits a `change` event that all UI modules subscribe to. `loadState()` reads `chemworks.save.v1` from localStorage; `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints), and `addStandAndClamps()` migrates saves older than revision 3 (adds the bench stand with two clamps, grants two clamps per stand already owned). A save it cannot read is copied to `chemworks.save.v1.unreadable-<time>` before the new lab saves; if the copy fails, saving stays off until New lab.
+**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `state.mode` is `contracts` or `sandbox` (`game.sandbox`: free store without cart or deliveries, everything unlocked, no contracts; `.contracts-only` elements are hidden by `body.sandbox`). `commit(save)` persists to `game.key` and emits a `change` event that all UI modules subscribe to. `parseSave()` turns save text into a state: `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints), and `addStandAndClamps()` migrates saves older than revision 3 (adds the bench stand with two clamps, grants two clamps per stand already owned).
+
+**Play screen and saves:** `saves.js` lists the labs, each under its own key. The game boots with the last played lab in the scene and `game.playing` false: `ui/start.js` shows, the clock and simulation stand still and nothing is saved. `loadLab()` in `main.js` swaps the lab in the scene without a page reload; `openMenu()` saves and returns to the play screen. A save that cannot be read keeps its key, is listed as unreadable and is never written over, because a new lab always takes a free key. `?play` in the address skips the play screen (test scripts use it).
 
 **Physics / interaction:** `apparatus.js` handles the 3D bench interaction layer: pointer-down selects glassware or activates a port ring; drag moves an entire snapped assembly (vessels travel with their mantle/jack); click-to-snap connects compatible NS joints (cone↔socket, same size). After every joint change `rig.js` poses the whole setup, so the result never depends on the snapping order; joints that would tilt a flask are refused. Vessels rest on supports at heights from `seating.js`, and lab jacks adjust themselves to the vessel above. A clamp is its own node (`node.clamp`, rules in `clamping.js`): it sits on a stand's rod and may hold one piece of glass, which counts as support for that setup; `_refitClamps()` puts clamps back on their rod and glass after every move and lets go of glass that went out of reach. `main.js` creates the stations before `apparatus.loadFromState()`, because the balance pan is a surface vessels can stand on. `firstPerson.js` adds an optional walk mode (PointerLockControls, WASD, E to use stations, placement ghosts, pouring). `stations.js` builds physical lab stations (analytical bench with balance/pH/UV-Vis screens, stockroom, supplier terminal, delivery crates, packaging desk, drop-off pad).
 
@@ -116,7 +120,7 @@ scene/labScene.js, firstPerson.js, stations.js, ui/*.js ─► src/main.js
 - **Audio:** None.
 - **Data definitions:** `src/data/catalog.js` (items, grades, suppliers, GHS, products, reagent composition), `src/data/contracts.js` (5 contracts), `src/data/glassDims.js` (dimensions), `src/data/chemData.json` (substance data from PubChem).
 - **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`.
-- **Persistence:** `localStorage` key `chemworks.save.v1` (no server, no database).
+- **Persistence:** `localStorage`, one key per lab (no server, no database).
 
 ## 5. Quick-start notes
 
@@ -139,8 +143,8 @@ npm run preview      # serve dist/ http://localhost:4173
 - New 3D station/prop → `stations.js` (uses `labVisuals.js` helpers).
 - Simulation rules (boiling, distillation rate, overpressure, pH, titration, shipment validation) → `chemistry.js` (`ChemistrySim.tick`, `validateShipment`).
 - Distilled-in-lab rule (contracts #1 and #5) → `chemistry.js` tracks it in the contents; bottles from old saves without the field still count.
-- Save format / clock / contract completion → `state.js` (`Game` class).
+- Save format / clock / contract completion → `state.js` (`Game` class). List of labs → `saves.js`.
 
-**Save file:** `localStorage` key `chemworks.save.v1`. "NEW LAB" button in header wipes it. The .exe keeps its own localStorage in `%APPDATA%\CHEMWORKS` under the origin `app://chemworks`; changing that origin or `productName` would orphan desktop saves.
+**Save files:** `localStorage` key `chemworks.save.v1` for the first lab (the only one older versions know) and `chemworks.save.v1.<id>` for the others. `chemworks.save.v1.unreadable-<time>` keys are copies an earlier version made of saves it could not read; they are listed like any other save. The .exe keeps its own localStorage in `%APPDATA%\CHEMWORKS` under the origin `app://chemworks`; changing that origin or `productName` would orphan desktop saves.
 
 **Tests:** `npm run preview` then `node scripts/smoke.mjs` (Contract #1), `node scripts/playthrough.mjs` (all 5 contracts), `node scripts/pointertest.mjs` (mouse interaction), `node scripts/_fptest.mjs` (walk mode). `smoke.mjs` fails on console errors and warnings, WebGL included. Scripts write screenshots to `scripts/shots/`.
