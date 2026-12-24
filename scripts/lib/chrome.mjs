@@ -29,6 +29,23 @@ export function findChrome({ platform = process.platform, env = process.env, exi
   return found;
 }
 
+/** Start options for Chrome. CHEMWORKS_NO_GPU=1 allows WebGL in software, for machines without a graphics card. */
+export const CHROME_ARGS = [
+  '--ignore-gpu-blocklist',
+  '--window-size=1440,900',
+  '--no-sandbox',
+  ...(process.env.CHEMWORKS_NO_GPU === '1' ? ['--enable-unsafe-swiftshader'] : []),
+];
+
+/**
+ * Is this console message a problem of the game? Without a graphics card Chrome
+ * warns about its own slow software drawing whenever a screenshot is taken.
+ */
+export function isProblem(message, noGpu = process.env.CHEMWORKS_NO_GPU === '1') {
+  if (!['error', 'warn', 'warning'].includes(message.type())) return false;
+  return !(noGpu && /^\[\.WebGL-\w+\]GL Driver Message .*GPU stall due to ReadPixels/.test(message.text()));
+}
+
 /** scripts/shots, whatever folder the script is run from. */
 export function shotsDir() {
   const dir = fileURLToPath(new URL('../shots', import.meta.url));

@@ -1,7 +1,7 @@
 // Dev smoke test: drives the built app in headless Chrome via puppeteer-core.
 // Usage: node scripts/smoke.mjs [url]
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, isProblem, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -13,7 +13,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 
@@ -24,7 +24,7 @@ page.on('console', (msg) => {
   const type = msg.type();
   const text = msg.text();
   logs.push(`[${type}] ${text}`);
-  if (type === 'error' || type === 'warn' || type === 'warning') errors.push(`[console.${type}] ${text}`);
+  if (isProblem(msg)) errors.push(`[console.${type}] ${text}`);
 });
 page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}\n${err.stack || ''}`));
 page.on('requestfailed', (req) => errors.push(`[requestfailed] ${req.url()} ${req.failure()?.errorText}`));

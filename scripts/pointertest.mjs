@@ -1,6 +1,6 @@
 // Verifies real mouse interaction on the 3D bench: click-select, click-to-snap ports, drag-move, deselect.
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, isProblem, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
@@ -9,12 +9,12 @@ const SHOTS = shotsDir();
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 const page = await browser.newPage();
 const errors = [];
-page.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) errors.push(`[console.${m.type()}] ` + m.text()); });
+page.on('console', (m) => { if (isProblem(m)) errors.push(`[console.${m.type()}] ` + m.text()); });
 page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
