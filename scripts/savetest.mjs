@@ -1,12 +1,13 @@
 // The play screen, saved labs and sandbox mode, and that no save is ever lost. Also: the UV-Vis reads concentration, not volume.
-// Usage: node scripts/savetest.mjs [url]   (set CHROME_PATH if Chrome is not in the Windows default folder)
+// Usage: node scripts/savetest.mjs [url]   (set CHROME_PATH if Chrome is not found by itself)
 import puppeteer from 'puppeteer-core';
+import { findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
-const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = findChrome();
 const KEY = 'chemworks.save.v1';
-const SHOTS = path.resolve('scripts/shots');
+const SHOTS = shotsDir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({

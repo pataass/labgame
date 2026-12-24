@@ -1,12 +1,13 @@
 // Dev smoke test: drives the built app in headless Chrome via puppeteer-core.
 // Usage: node scripts/smoke.mjs [url]
 import puppeteer from 'puppeteer-core';
+import { findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
+const CHROME = findChrome();
+const SHOTS = shotsDir();
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const browser = await puppeteer.launch({

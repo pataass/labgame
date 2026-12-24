@@ -1,10 +1,11 @@
 // Verifies bench mode (Q): entering and leaving, building and moving a setup with real mouse drags, pulling pieces off.
 import puppeteer from 'puppeteer-core';
+import { findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
-const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
+const CHROME = findChrome();
+const SHOTS = shotsDir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,

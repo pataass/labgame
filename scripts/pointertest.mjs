@@ -1,10 +1,11 @@
 // Verifies real mouse interaction on the 3D bench: click-select, click-to-snap ports, drag-move, deselect.
 import puppeteer from 'puppeteer-core';
+import { findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
+const CHROME = findChrome();
+const SHOTS = shotsDir();
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,

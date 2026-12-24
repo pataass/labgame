@@ -74,6 +74,8 @@ C:\games\labgame\
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
 │   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
 │   ├── benchmodetest.mjs   # Bench mode (Q): enter/leave, build, move and take apart a setup with the mouse
+│   ├── chromepathtest.mjs  # Checks lib/chrome.mjs for each system; needs no browser
+│   ├── lib/chrome.mjs      # Finds Chrome on Windows, macOS and Linux (CHROME_PATH overrides); screenshot folder
 │   ├── savetest.mjs        # Play screen, saved labs, sandbox mode, unreadable and old saves; UV-Vis reads concentration
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
@@ -129,7 +131,7 @@ scene/labScene.js, firstPerson.js, stations.js, ui/*.js ─► src/main.js
 - **Textures:** Procedural `CanvasTexture`s generated at runtime (bench top, pack texture, floor decals, wall sign, exit sign, GHS label paints in `stations.js`/`labVisuals.js`). Prints on the glass (capacity, scale, NS size, writing patch) are drawn on canvases; scale lines come from the inner volume of the vessel. Logos are SVG files: real ones from the gitignored `src/assets/brands/`, stand-ins from `src/assets/textures/logos/`. The build works without the brands folder.
 - **Audio:** None.
 - **Data definitions:** `src/data/catalog.js` (items, grades, suppliers, GHS, products, reagent composition), `src/data/contracts.js` (5 contracts), `src/data/glassDims.js` (dimensions), `src/data/chemData.json` (substance data from PubChem).
-- **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`.
+- **Build scripts:** Vite (`npm run dev` / `npm run build` / `npm run preview`). Test scripts in `scripts/` drive the built app headless via `puppeteer-core` + the Chrome that `scripts/lib/chrome.mjs` finds.
 - **Persistence:** `localStorage`, one key per lab (no server, no database).
 
 ## 5. Quick-start notes

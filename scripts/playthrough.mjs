@@ -2,12 +2,13 @@
 // Chemistry, distillation and shipping validation all run through the real app code;
 // only the waiting for deliveries is fast-forwarded.
 import puppeteer from 'puppeteer-core';
+import { findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHOTS = path.resolve('scripts/shots');
+const CHROME = findChrome();
+const SHOTS = shotsDir();
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const browser = await puppeteer.launch({

@@ -1,7 +1,8 @@
 import puppeteer from 'puppeteer-core';
+import { findChrome } from './lib/chrome.mjs';
 import path from 'node:path';
 const URL = 'http://localhost:4173/?play';
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = findChrome();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,
