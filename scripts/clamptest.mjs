@@ -1,6 +1,6 @@
 // Verifies the retort stand and its clamps: dragging, holding glassware, first-person pickup and old saves.
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
@@ -10,7 +10,7 @@ const KEY = 'chemworks.save.v1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 const page = await browser.newPage();

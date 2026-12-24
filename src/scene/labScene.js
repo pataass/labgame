@@ -165,6 +165,8 @@ export class LabScene {
 
   start(onFrame) {
     this._onFrame = onFrame;
+    // ?nodraw is for tests on machines without a graphics card: everything runs, only the picture is skipped
+    const nodraw = new URLSearchParams(location.search).has('nodraw');
     const loop = () => {
       this._raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, this.clock.getDelta());
@@ -175,7 +177,10 @@ export class LabScene {
         console.error('[CHEMWORKS] frame error', err);
       }
       this.sign.update(t);
-      this.renderer.render(this.scene, this.camera);
+      if (nodraw) {
+        this.scene.updateMatrixWorld(); // clicking and snapping read these
+        this.camera.updateMatrixWorld();
+      } else this.renderer.render(this.scene, this.camera);
     };
     this._raf = requestAnimationFrame(loop);
   }

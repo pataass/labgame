@@ -7,7 +7,7 @@ Contract chemistry lab simulator (Vite + Three.js + vanilla JS). Player runs a c
 - **Map before scanning:** use this file and Graphify (if available) to find the owning module instead of reading all of `src/`. Re-index Graphify after a push.
 - **No logic duplication:** edit the owning module: `glassDims.js` for dimensions, `catalog.js` for definitions, `glassware.js` for geometry/materials, `rig.js` for poses, `seating.js` for support heights, `apparatus.js` for ports/snapping/dragging, `chemistry.js` for sim/validation, `stations.js` for room stations.
 - **Glassware accuracy:** check every geometry, proportion, joint or print edit against the photos in `refs-/` (gitignored).
-- **Tests:** `npm run build`, `npm run preview`, then the scripts in `scripts/`. Read the output, not only the exit code: `_fptest.mjs` exits 0 even when a step fails. Inspect the PNGs in `scripts/shots/`.
+- **Tests:** `npm test` runs all of them, `npm run test:no-gpu` without drawing (`?nodraw`); `.github/workflows/test.yml` does that on Linux for every pull request. One by one: `npm run build`, `npm run preview`, then the scripts in `scripts/`. Read the output, not only the exit code: `_fptest.mjs` exits 0 even when a step fails. Inspect the PNGs in `scripts/shots/`.
 - **Single writer:** keep one main session for code edits. Side agents stay read-only unless they have their own branch or worktree.
 - **Saves:** never break `chemworks.save.v1` compatibility.
 - **Public repo:** never commit real brand logos (`src/assets/brands/`) or the reference photos (`refs-/`).
@@ -66,6 +66,7 @@ C:\games\labgame\
 │       ├── contracts.js    # Contract board, inspection modal, shipping
 │       └── labeler.js      # Interactive GHS label generator (name/formula/value/hazards/batch)
 ├── desktop/                # Windows .exe: main.cjs (Electron window), package.json (electron-builder config), icon, splash
+├── start.sh                # Linux/macOS: install, build and open the game; also work, test and menu
 ├── scripts/
 │   ├── smoke.mjs           # UI-driven Contract #1 loop test (headless Chrome, puppeteer-core)
 │   ├── playthrough.mjs     # All five contracts end-to-end incl. persistence after reload
@@ -76,6 +77,7 @@ C:\games\labgame\
 │   ├── benchmodetest.mjs   # Bench mode (Q): enter/leave, build, move and take apart a setup with the mouse
 │   ├── chromepathtest.mjs  # Checks lib/chrome.mjs for each system; needs no browser
 │   ├── lib/chrome.mjs      # Finds Chrome on Windows, macOS and Linux (CHROME_PATH overrides); screenshot folder
+│   ├── run-tests.mjs       # npm test / npm run test:no-gpu: serves dist/ and runs the browser tests
 │   ├── savetest.mjs        # Play screen, saved labs, sandbox mode, unreadable and old saves; UV-Vis reads concentration
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs

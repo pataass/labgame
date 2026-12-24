@@ -1,7 +1,7 @@
 // The play screen, saved labs and sandbox mode, and that no save is ever lost. Also: the UV-Vis reads concentration, not volume.
 // Usage: node scripts/savetest.mjs [url]   (set CHROME_PATH if Chrome is not found by itself)
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/';
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 
@@ -35,7 +35,9 @@ async function boot(saves = {}, query = '') {
     sessionStorage.setItem('seeded', '1');
     for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
   }, saves);
-  await page.goto(URL + query, { waitUntil: 'load' });
+  const address = new globalThis.URL(URL);
+  for (const key of new URLSearchParams(query).keys()) address.searchParams.set(key, '');
+  await page.goto(address.href, { waitUntil: 'load' });
   await ready(page);
   return page;
 }

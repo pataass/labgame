@@ -1,6 +1,6 @@
 // Verifies bench mode (Q): entering and leaving, building and moving a setup with real mouse drags, pulling pieces off.
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
@@ -9,7 +9,7 @@ const SHOTS = shotsDir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 const page = await browser.newPage();
@@ -244,6 +244,8 @@ try {
   await shot('65-bench-mode-packdesk.png');
   await press('Escape');
   check('Esc leaves bench mode', (await bench()) === null);
+  await sleep(500); // leaving may take the mouse back, and a click would then place the piece
+  if (await locked()) await press('Tab');
   await ev(() => window.CHEMWORKS.fp.pickupInventoryItem('stillHead'));
   await page.mouse.click(spot.x, spot.y);
   await press('KeyQ');

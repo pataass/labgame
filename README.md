@@ -15,6 +15,17 @@ The game opens on a play screen: continue the lab you played last, start a new o
 
 There are two kinds of lab. **Contracts** is the game described below. **Sandbox** is free play: everything in the store is free, unlocked and there at once, and there are no contracts or deadlines.
 
+### Linux and macOS
+
+```bash
+./start.sh         # installs what is missing, builds, opens the game
+./start.sh menu    # adds CHEMWORKS to the applications menu
+./start.sh work    # opens the game and Claude Code
+./start.sh test    # runs the browser tests
+```
+
+It needs Node.js 22 or newer, and Chrome or Chromium for the tests.
+
 ### Windows .exe
 
 ```bash

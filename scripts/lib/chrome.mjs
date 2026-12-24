@@ -29,6 +29,14 @@ export function findChrome({ platform = process.platform, env = process.env, exi
   return found;
 }
 
+/** Start options for Chrome. CHEMWORKS_NO_GPU=1 allows WebGL in software, for machines without a graphics card. */
+export const CHROME_ARGS = [
+  '--ignore-gpu-blocklist',
+  '--window-size=1440,900',
+  '--no-sandbox',
+  ...(process.env.CHEMWORKS_NO_GPU === '1' ? ['--enable-unsafe-swiftshader'] : []),
+];
+
 /** scripts/shots, whatever folder the script is run from. */
 export function shotsDir() {
   const dir = fileURLToPath(new URL('../shots', import.meta.url));
