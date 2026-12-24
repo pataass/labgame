@@ -65,6 +65,7 @@ C:\games\labgame\
 │   ├── pointertest.mjs     # Real mouse click-select / click-to-snap / drag / deselect test
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
+│   ├── savetest.mjs        # Unreadable saves are kept; UV-Vis reading follows concentration, not volume
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
 └── dist/                   # Vite build output (gitignored)
@@ -76,7 +77,7 @@ C:\games\labgame\
 
 **Game loop / render loop:** `LabScene.start(onFrame)` runs a `requestAnimationFrame` loop. Each frame calls `game.tickClock(dt)`, `sim.tick(dt)`, `apparatus.tick(dt,t)`, `fp.update(dt,t)`, `stations.update(dt,t)`, `benchPanel.update(dt)`, then renders the Three.js scene. Save to `localStorage` every 8 seconds.
 
-**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `commit(save)` persists to `localStorage` and emits a `change` event that all UI modules subscribe to. `loadState()` reads `chemworks.save.v1` from localStorage; `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints).
+**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `commit(save)` persists to `localStorage` and emits a `change` event that all UI modules subscribe to. `loadState()` reads `chemworks.save.v1` from localStorage; `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints). A save it cannot read is copied to `chemworks.save.v1.unreadable-<time>` before the new lab saves; if the copy fails, saving stays off until NEW LAB.
 
 **Physics / interaction:** `apparatus.js` handles the 3D bench interaction layer: pointer-down selects glassware or activates a port ring; drag moves an entire snapped assembly (vessels travel with their mantle/jack); click-to-snap connects compatible NS joints (cone↔socket, same size). After every joint change `rig.js` poses the whole setup, so the result never depends on the snapping order; joints that would tilt a flask are refused. Vessels rest on supports at heights from `seating.js`, and lab jacks adjust themselves to the vessel above. `main.js` creates the stations before `apparatus.loadFromState()`, because the balance pan is a surface vessels can stand on. `firstPerson.js` adds an optional walk mode (PointerLockControls, WASD, E to use stations, placement ghosts, pouring). `stations.js` builds physical lab stations (analytical bench with balance/pH/UV-Vis screens, stockroom, supplier terminal, delivery crates, packaging desk, drop-off pad).
 

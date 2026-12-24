@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/catalog.js';
 import { CONTRACTS } from '../data/contracts.js';
-import { validateShipment, analyzeContents } from '../sim/chemistry.js';
+import { validateShipment, analyzeContents, absorbance540 } from '../sim/chemistry.js';
 import { formatMoney } from '../state.js';
 import { createGlassware } from './glassware.js';
 import { brandPlate, getBadge } from './brandLogos.js';
@@ -1237,9 +1237,7 @@ export function createStations(lab, game, apparatus, ctx) {
     let status = 'CLOSED · [E] OPEN LID';
     if (u.lidOpen) {
       if (vessel && vessel.contents) {
-        const a = vessel.analysis || analyzeContents(vessel.contents);
-        const abs = a.productKey === 'cuso4' ? 0.12 + 0.6 * Math.min(1, a.volume / 100) : 0.02 + a.cuso4Conc * 8 + (a.indicator ? 0.14 : 0);
-        reading = `ABS ${abs.toFixed(3)}`;
+        reading = `ABS ${absorbance540(vessel.contents).toFixed(3)}`;
         status = `READING ${shortName(vessel.def)}`;
       } else {
         reading = '—';

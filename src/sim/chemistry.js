@@ -105,6 +105,18 @@ export function solutionColor(c, pH = computePH(c)) {
   return '#cfe9ff';
 }
 
+/**
+ * UV-Vis reading at 540 nm (Beer-Lambert, 1 cm cuvette): depends on the
+ * concentration, never on the volume. The copper factor is a game value, chosen
+ * so contract #3's 0.50 M solution reads 0.72; the detector tops out at 3.
+ */
+export function absorbance540(c) {
+  const BLANK = 0.02;
+  const COPPER_PER_MOLAR = 1.4;
+  const INDICATOR = 0.14;
+  return Math.min(3, BLANK + COPPER_PER_MOLAR * concentration(c, 'cuso4') + (c.indicator ? INDICATOR : 0));
+}
+
 export function analyzeContents(c) {
   if (!c) return null;
   const pH = computePH(c);

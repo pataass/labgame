@@ -38,7 +38,8 @@ const toastsEl = $('toasts');
 const modalRoot = $('modal-root');
 
 /* ---------------- core objects ---------------- */
-const game = new Game(loadState());
+const loaded = loadState();
+const game = new Game(loaded.state, { saveLocked: loaded.unreadable === 'locked' });
 const lab = new LabScene($('canvas-wrap'));
 
 let benchPanel = null;
@@ -359,6 +360,22 @@ function openResetModal() {
     </div>
   </div></div>`;
 }
+function openUnreadableSaveModal(kind) {
+  const detail =
+    kind === 'kept'
+      ? 'A copy of the old save was kept and will not be overwritten. This is a new lab, and it saves as usual.'
+      : 'The old save could not be copied, so it is left as it is and this lab is not being saved. To save again, press NEW LAB, which deletes the old save.';
+  modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><span class="modal-title">SAVE NOT LOADED</span></div>
+    <div class="modal-body">
+      <div class="big">Your save could not be read</div>
+      <div style="margin-top:4px">${detail}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-reset-action="cancel">OK</button>
+    </div>
+  </div></div>`;
+}
 function closeResetModal() {
   modalRoot.innerHTML = '';
 }
@@ -393,6 +410,7 @@ document.addEventListener('keydown', (e) => {
 /* ---------------- boot ---------------- */
 updateHeader();
 switchTab('bench');
+if (loaded.unreadable) openUnreadableSaveModal(loaded.unreadable);
 
 let uiTimer = 0;
 let saveTimer = 0;
