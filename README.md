@@ -13,10 +13,20 @@ npm run preview    # serve dist/ (http://localhost:4173)
 
 Progress is saved automatically to `localStorage` (`chemworks.save.v1`). **NEW LAB** in the header resets the save.
 
+### Windows .exe
+
+```bash
+cd desktop
+npm install
+npm run exe        # desktop/release/CHEMWORKS-<version>.exe
+```
+
+The .exe is a single portable file that needs no installation or network. It keeps its own save in `%APPDATA%\CHEMWORKS`, separate from the browser's. **F11** toggles full screen.
+
 ## Gameplay loop
 
 1. **Contracts** – accept a job (deadline starts on acceptance). Each lists product, volume, purity/concentration/pH, hazards, reward and required steps.
-2. **Supplier Store** – buy glassware, hardware and reagents with the lab budget. Checkout queues a delivery (~15 lab minutes; 1 real second = 1 lab minute).
+2. **Supplier Store** – buy glassware, hardware and reagents with the lab budget. Most glassware and hardware comes from two or three makers at different prices; the pieces work the same. Checkout queues a delivery (~15 lab minutes; 1 real second = 1 lab minute).
 3. **Inventory** – unpack arrived deliveries, place glassware on the bench, add reagents to the selected vessel, fill shipping bottles.
 4. **3D Bench** – assemble the apparatus with click-to-snap joints (cone ↔ socket of the same size):
    - Click glassware to select it. Its free joints glow **amber**; compatible joints on other parts glow **cyan**. Click a cyan joint to snap.

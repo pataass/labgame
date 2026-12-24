@@ -1,0 +1,41 @@
+{
+  "name": "chemworks",
+  "productName": "CHEMWORKS",
+  "private": true,
+  "version": "0.1.0",
+  "description": "CHEMWORKS, a contract chemistry lab simulator",
+  "author": "CHEMWORKS",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "exe": "npm --prefix .. run build && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('../dist','dist',{recursive:true})\" && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "cz.chemworks.game",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "icon.png",
+      "dist/**/*"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "icon.png",
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "CHEMWORKS-${version}.exe",
+      "unpackDirName": "chemworks",
+      "splashImage": "splash.bmp"
+    }
+  }
+}
