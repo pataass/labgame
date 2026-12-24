@@ -421,6 +421,7 @@ export function createStations(lab, game, apparatus, ctx) {
       getPrompt: () => ({ key: 'E', text: uvState.lidOpen ? 'Close UV-Vis sample lid' : 'Open UV-Vis sample lid' }),
       use: () => {
         uvState.lidOpen = !uvState.lidOpen;
+        uvState.sample = null;
         uvState.force = true;
         if (uvState.lidOpen) game.notify('Sample lid open. Place a vessel in front of the instrument.', 'cyan', 'UV-VIS');
       },
@@ -1224,6 +1225,16 @@ export function createStations(lab, game, apparatus, ctx) {
     p.screen.material.emissiveIntensity = 0.25 + p.hover * 0.9;
   }
 
+  /** Absorbance of the vessel at the port, worked out again only when the sample changes. */
+  function uvAbsorbance(vessel) {
+    const { volume, cuso4, indicator } = vessel.contents;
+    const s = uvState.sample;
+    if (!s || s.uid !== vessel.uid || s.volume !== volume || s.cuso4 !== cuso4 || s.indicator !== indicator) {
+      uvState.sample = { uid: vessel.uid, volume, cuso4, indicator, absorbance: absorbance540(vessel.contents) };
+    }
+    return uvState.sample.absorbance;
+  }
+
   function updateUv(dt, t) {
     const u = uvState;
     const vessel = findNearestVessel(u.samplePoint, 0.25);
@@ -1237,7 +1248,7 @@ export function createStations(lab, game, apparatus, ctx) {
     let status = 'CLOSED · [E] OPEN LID';
     if (u.lidOpen) {
       if (vessel && vessel.contents) {
-        reading = `ABS ${absorbance540(vessel.contents).toFixed(3)}`;
+        reading = `ABS ${uvAbsorbance(vessel).toFixed(3)}`;
         status = `READING ${shortName(vessel.def)}`;
       } else {
         reading = '—';

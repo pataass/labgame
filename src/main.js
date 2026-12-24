@@ -37,8 +37,7 @@ const toastsEl = $('toasts');
 const modalRoot = $('modal-root');
 
 /* ---------------- core objects ---------------- */
-const loaded = loadState();
-const game = new Game(loaded.state, { saveLocked: loaded.unreadable === 'locked' });
+const game = new Game(loadState());
 const lab = new LabScene($('canvas-wrap'));
 
 let benchPanel = null;
@@ -400,7 +399,7 @@ document.addEventListener('keydown', (e) => {
 /* ---------------- boot ---------------- */
 updateHeader();
 switchTab('bench');
-if (loaded.unreadable) openUnreadableSaveModal(loaded.unreadable);
+if (game.unreadableSave) openUnreadableSaveModal(game.unreadableSave);
 
 let uiTimer = 0;
 let saveTimer = 0;

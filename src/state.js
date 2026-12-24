@@ -148,16 +148,16 @@ function refitGlassware(s) {
 }
 
 /**
- * Read the save. Returns { state, unreadable }, where `unreadable` is null for a
- * good or missing save. Otherwise the lab starts fresh and `unreadable` is
- * 'kept' when the old save was copied to its own key, or 'locked' when it could
- * not be copied and so must not be written over.
+ * Read the save and return the state. If the save could not be read, the lab
+ * starts fresh and the state carries a non-enumerable `unreadableSave` (so it is
+ * never saved itself): 'kept' when the old save was copied to its own key, or
+ * 'locked' when it could not be copied and so must not be written over.
  */
 export function loadState() {
   let raw = null;
   try {
     raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return { state: createInitialState(), unreadable: null };
+    if (!raw) return createInitialState();
     const parsed = JSON.parse(raw);
     if (parsed?.version !== 1) throw new Error(`Unknown save version: ${parsed?.version}`);
     const rev = parsed.glasswareRev || 1;
@@ -166,16 +166,15 @@ export function loadState() {
     parsed.glasswareRev = GLASSWARE_REV;
     // Merge in any newly added top-level fields without losing the save.
     const base = createInitialState();
-    const state = {
+    return {
       ...base,
       ...parsed,
       contracts: { ...base.contracts, ...(parsed.contracts || {}) },
       stats: { ...base.stats, ...(parsed.stats || {}) },
     };
-    return { state, unreadable: null };
   } catch (err) {
     console.warn('[CHEMWORKS] Save could not be read, starting fresh.', err);
-    return { state: createInitialState(), unreadable: keepUnreadableSave(raw) ? 'kept' : 'locked' };
+    return Object.defineProperty(createInitialState(), 'unreadableSave', { value: keepUnreadableSave(raw) ? 'kept' : 'locked' });
   }
 }
 
@@ -193,9 +192,10 @@ function keepUnreadableSave(raw) {
 }
 
 export class Game {
-  constructor(state, { saveLocked = false } = {}) {
+  constructor(state) {
     this.state = state;
-    this.saveLocked = saveLocked; // an unreadable save with no copy is still under SAVE_KEY
+    this.unreadableSave = state.unreadableSave || null;
+    this.saveLocked = this.unreadableSave === 'locked'; // an unreadable save with no copy is still under SAVE_KEY
     this.listeners = new Set();
     this._dirty = false;
     this._lastSave = 0;
