@@ -182,7 +182,7 @@ export class BenchPanel {
     const nodes = [...apparatus.nodes.values()].map((n) => n.uid + (n.mantle?.on ? '1' : '0') + (n.clamp ? `${n.clamp.stand}${n.clamp.grip}` : '')).join(',');
     const conns = apparatus.connections.map((c) => c.id).join(',');
     const invAll = game.state.inventory.map((e) => e.itemId + ':' + e.qty).join(',');
-    return [sel?.uid || '-', nodes, conns, invAll].join('|');
+    return [sel?.uid || '-', nodes, conns, invAll, apparatus.bench?.id || ''].join('|');
   }
 
   refresh(force = false) {
@@ -196,15 +196,15 @@ export class BenchPanel {
   _render() {
     const { apparatus, game } = this.ctx;
     const sel = apparatus.getSelected();
-    const nodes = [...apparatus.nodes.values()];
-    const stock = game.state.inventory.filter((e) => ['glassware', 'hardware'].includes(ITEMS[e.itemId]?.category) && e.qty > 0);
+    const nodes = [...apparatus.nodes.values()].filter((n) => apparatus.onBench(n));
+    const stock = apparatus.bench ? [] : game.state.inventory.filter((e) => ['glassware', 'hardware'].includes(ITEMS[e.itemId]?.category) && e.qty > 0);
     const byKind = { vessel: '_vesselHTML', mantle: '_mantleHTML', burette: '_buretteHTML', clamp: '_clampHTML' };
     const html = [];
 
     html.push(`<section class="bench-part">${sel
       ? this[byKind[sel.kind] || '_partHTML'](sel)
       : `<h2 class="sel-title">Nothing selected</h2>
-        <p class="sel-note">Click a piece to select it. Its free joints light up. Click a lit joint on another piece to connect the two.</p>`}</section>`);
+        <p class="sel-note">Click a piece to select it. Its free joints light up. Click a lit joint on another piece to connect the two${apparatus.bench ? ', or drag it there' : ''}.</p>`}</section>`);
 
     if (stock.length) {
       html.push(`<section class="bench-part"><h2>In stock</h2>
@@ -219,8 +219,9 @@ export class BenchPanel {
       ? `<div class="list">${nodes.map((n) => `<button class="list-row" data-action="select" data-uid="${esc(n.uid)}" aria-pressed="${sel?.uid === n.uid}"><span>${esc(n.def.name)}${n.def.brand ? `, ${esc(n.def.brand)}` : ''}</span><span class="aside" data-status="${esc(n.uid)}">${esc(this._statusOf(n))}</span></button>`).join('')}</div>`
       : '<p class="sel-note">The bench is empty.</p>'}</section>`);
 
-    if (apparatus.connections.length) {
-      html.push(`<section class="bench-part"><h2>Joints</h2><div class="list">${apparatus.connections.map((c) => {
+    const joints = apparatus.connections.filter((c) => nodes.some((n) => n.uid === c.a.uid));
+    if (joints.length) {
+      html.push(`<section class="bench-part"><h2>Joints</h2><div class="list">${joints.map((c) => {
         const A = apparatus.nodes.get(c.a.uid);
         const B = apparatus.nodes.get(c.b.uid);
         const size = A?.ports.find((p) => p.id === c.a.port)?.size || '';

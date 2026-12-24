@@ -11,6 +11,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ITEMS } from '../data/catalog.js';
 import { addReagent, analyzeContents, cloneContents } from '../sim/chemistry.js';
 import { canMate, needsAdapter } from './apparatus.js';
+import { BenchDrag } from './benchDrag.js';
 import { clampPose, STAND } from './clamping.js';
 import { createGlassware } from './glassware.js';
 import { seatHeight } from './seating.js';
@@ -32,8 +33,10 @@ const SPEED = 2.15;
 const RADIUS = 0.27;
 const EYE = 1.62;
 const SPAWN = { x: 0.25, z: 2.75, yaw: 0.0 };
-const LOCKED_HINT = 'WASD to walk, E to pick up or use, left click to place or pour, G to put away, Tab to free the cursor';
-const FREE_HINT = 'Drag a piece to move it. Drag empty space to look around.';
+const LOCKED_HINT = 'WASD to walk, E to pick up or use, left click to place or pour, G to put away, Q to work at a bench, Tab to free the cursor';
+const FREE_HINT = 'Drag a piece to move it. Drag empty space to look around. Click a bench and press Q to work at it.';
+const BENCH_HINT = 'Drag to move a setup. Shift and drag to pull one piece off. Let go at a matching joint to connect. Q to leave.';
+const ORBIT_LIMITS = { minDistance: 0.6, maxDistance: 5.8, minPolarAngle: 0, maxPolarAngle: Math.PI * 0.492, minAzimuthAngle: -Infinity, maxAzimuthAngle: Infinity };
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,9 +74,7 @@ export class FirstPersonController {
     const orbit = new OrbitControls(camera, dom);
     orbit.target.set(0, 0.16, 0.42);
     orbit.enableDamping = false;
-    orbit.minDistance = 0.6;
-    orbit.maxDistance = 5.8;
-    orbit.maxPolarAngle = Math.PI * 0.492;
+    Object.assign(orbit, ORBIT_LIMITS);
     orbit.update();
     this.orbit = orbit;
     lab.controls = orbit;
@@ -82,6 +83,11 @@ export class FirstPersonController {
     this.plc = new PointerLockControls(camera, dom);
     lab.fp = this;
     lab.hold = null;
+
+    /* ---- bench mode: { surface, walking, position, quaternion, target } ---- */
+    this.bench = null;
+    this._clickedBench = null;
+    this.apparatus.benchDrag = new BenchDrag(this.apparatus);
 
     /* ---- DOM HUD ---- */
     this.elLayer = document.getElementById('fp-layer');
@@ -171,8 +177,13 @@ export class FirstPersonController {
       this.keys = {};
       this.mouseDown = false;
     };
+    this._onPointerDown = (e) => {
+      if (this.isLocked || this.bench || e.button !== 0) return;
+      this._clickedBench = this._benchInView(lab.ndcFromEvent(e), 12);
+    };
+    dom.addEventListener('pointerdown', this._onPointerDown);
     this._onDblClick = (e) => {
-      if (this.isLocked) return;
+      if (this.isLocked || this.bench) return;
       if (e.target !== dom) return;
       this.requestLock();
     };
@@ -231,6 +242,8 @@ export class FirstPersonController {
   }
 
   _handleLock() {
+    if (this.bench) this._closeBench();
+    this._clickedBench = null;
     this.isLocked = true;
     this.orbit.enabled = false;
     this.keys = {};
@@ -244,13 +257,8 @@ export class FirstPersonController {
     this.orbit.enabled = true;
     this.keys = {};
     this.mouseDown = false;
-    // keep the orbit target ahead of wherever the player was standing
-    const cam = this.camera;
-    cam.getWorldDirection(this._v1);
-    this._v1.y = Math.max(-0.45, Math.min(0.35, this._v1.y));
-    this._v1.normalize();
-    this.orbit.target.copy(cam.position).addScaledVector(this._v1, 1.9);
-    this.orbit.update();
+    if (this.bench) this._frameBench();
+    else this._aimOrbit();
     if (this.elLayer) this.elLayer.classList.remove('locked');
     this._setPrompt(null);
     if (this.hoveredDesc) {
@@ -261,13 +269,104 @@ export class FirstPersonController {
     this._refreshChrome();
   }
 
+  /** Keep the orbit target ahead of wherever the player is standing. */
+  _aimOrbit() {
+    const cam = this.camera;
+    cam.getWorldDirection(this._v1);
+    this._v1.y = Math.max(-0.45, Math.min(0.35, this._v1.y));
+    this._v1.normalize();
+    this.orbit.target.copy(cam.position).addScaledVector(this._v1, 1.9);
+    this.orbit.update();
+  }
+
+  /* ================================================================ */
+  /*  Bench mode: arrange what stands on one bench with the mouse       */
+  /* ================================================================ */
+
+  /** The bench under a point of the screen, or the one carrying the piece there. */
+  _benchInView(ndc, maxDistance) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    ray.far = maxDistance;
+    const tables = this.lab.surfaces.filter((s) => s.kind === 'table');
+    for (const { object } of ray.intersectObjects([this.apparatus.root, ...tables.map((s) => s.mesh)], true)) {
+      const table = tables.find((s) => s.mesh === object);
+      if (table) return table;
+      const node = this.apparatus.nodes.get(object.userData.nodeUid);
+      if (!node || object.userData.portHit || object.userData.portRing) continue;
+      const under = this.apparatus.tableAt(node.group.position.x, node.group.position.z);
+      if (under) return under;
+    }
+    return null;
+  }
+
+  enterBench() {
+    if (this.hold) {
+      this.game.notify('Put down what you are holding first.', 'amber', 'BENCH');
+      return;
+    }
+    const surface = this.isLocked ? this._benchInView(CENTER, 3.6) : this._clickedBench || this._benchInView(CENTER, 12);
+    if (!surface) {
+      this.game.notify(this.isLocked ? 'Look at a bench and press Q.' : 'Click a bench first, then press Q.', 'amber', 'BENCH');
+      return;
+    }
+    const cam = this.camera;
+    this.bench = { surface, walking: this.isLocked, position: cam.position.clone(), quaternion: cam.quaternion.clone(), target: this.orbit.target.clone() };
+    this.apparatus.setBench(surface);
+    if (document.pointerLockElement === this.dom) this.unlock(); // the unlock event frames the bench
+    else this._handleUnlock();
+  }
+
+  /** Look at the whole bench from the side the player works on. */
+  _frameBench() {
+    const { id, bounds: b } = this.bench.surface;
+    const fromRight = id === 'packDesk';
+    const half = (fromRight ? b.maxZ - b.minZ : b.maxX - b.minX) / 2 + 0.12;
+    // leaving first person brings the side panel back, so measure the view after that
+    document.body.classList.remove('fp-locked');
+    this.lab.resize();
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const distance = Math.max(half / (tan * this.camera.aspect), 1.15 / tan) + 0.55;
+    const heading = fromRight ? Math.PI / 2 : 0;
+    Object.assign(this.orbit, {
+      minDistance: 0.7, maxDistance: distance + 0.5, minPolarAngle: 0.25, maxPolarAngle: 1.45,
+      minAzimuthAngle: heading - 1.1, maxAzimuthAngle: heading + 1.1,
+    });
+    this.orbit.target.set((b.minX + b.maxX) / 2, 0.55, (b.minZ + b.maxZ) / 2);
+    this.camera.position.setFromSphericalCoords(distance, 1.08, heading).add(this.orbit.target);
+    this.orbit.update();
+  }
+
+  _closeBench() {
+    this.apparatus.cancelDrag();
+    this.bench = null;
+    this.apparatus.setBench(null);
+    Object.assign(this.orbit, ORBIT_LIMITS);
+  }
+
+  leaveBench() {
+    const { walking, position, quaternion, target } = this.bench;
+    this._closeBench();
+    this.camera.position.copy(position);
+    this.camera.quaternion.copy(quaternion);
+    if (walking) {
+      this._aimOrbit();
+      this.camera.quaternion.copy(quaternion);
+      this.requestLock();
+    } else {
+      this.orbit.target.copy(target);
+      this.orbit.update();
+    }
+    this._refreshChrome();
+  }
+
   _refreshChrome() {
-    const hint = this.isLocked ? LOCKED_HINT : FREE_HINT;
+    const hint = this.isLocked ? LOCKED_HINT : this.bench ? this.apparatus.dragHint || BENCH_HINT : FREE_HINT;
     if (hint !== this._hintKey && this.elHint) {
       this._hintKey = hint;
       this.elHint.textContent = hint;
     }
-    if (this.elEnter) this.elEnter.hidden = this.isLocked;
+    if (this.elEnter) this.elEnter.hidden = this.isLocked || !!this.bench;
     document.body.classList.toggle('fp-locked', this.isLocked);
     if (this.elLayer) this.elLayer.classList.toggle('is-locked', this.isLocked);
     if (this.elLayer) this.elLayer.classList.toggle('is-holding', !!this.hold);
@@ -281,7 +380,7 @@ export class FirstPersonController {
     const t = e.target;
     if (!t || !t.tagName) return false;
     const tag = t.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+    return (tag === 'INPUT' && t.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
   }
 
   _keyDown(e) {
@@ -295,6 +394,12 @@ export class FirstPersonController {
     }
     if (e.code === 'Escape') {
       if (this.isLocked) this.unlock();
+      else if (this.bench && this._benchKeysOn() && !this.apparatus.cancelDrag()) this.leaveBench();
+      return;
+    }
+    if (e.code === 'KeyQ' && !e.repeat && this._benchKeysOn()) {
+      if (!this.bench) this.enterBench();
+      else if (!this.apparatus._drag) this.leaveBench();
       return;
     }
     if (e.code === 'KeyG' && !e.repeat && this.hold) {
@@ -317,6 +422,11 @@ export class FirstPersonController {
       e.preventDefault();
       this._onUseKey();
     }
+  }
+
+  /** Bench mode keys only count while the lab is in view and no dialog is open. */
+  _benchKeysOn() {
+    return document.getElementById('view-bench').classList.contains('active') && !document.getElementById('modal-root').firstElementChild;
   }
 
   _keyUp(e) {
@@ -1375,6 +1485,7 @@ export class FirstPersonController {
     dt = Math.min(dt, 0.05);
     this._updateMovement(dt);
     this._updateHoverState();
+    if (this.bench) this._refreshChrome();
 
     // pouring state
     const h = this.hold;
@@ -1406,6 +1517,8 @@ export class FirstPersonController {
   }
 
   reset() {
+    if (this.bench) this._closeBench();
+    this._clickedBench = null;
     if (document.pointerLockElement === this.dom) {
       try {
         document.exitPointerLock();
@@ -1451,6 +1564,7 @@ export class FirstPersonController {
     this.dom.removeEventListener('contextmenu', this._onContext);
     window.removeEventListener('blur', this._onBlur);
     this.dom.removeEventListener('dblclick', this._onDblClick);
+    this.dom.removeEventListener('pointerdown', this._onPointerDown);
     if (this.elEnter && this._onEnterClick) this.elEnter.removeEventListener('click', this._onEnterClick);
     this.plc.removeEventListener('lock', this._onLock);
     this.plc.removeEventListener('unlock', this._onUnlock);

@@ -48,6 +48,8 @@ export class Apparatus {
     this.raycaster = new THREE.Raycaster();
     this._drag = null;
     this._emptyDown = null;
+    this.bench = null; // the bench surface being worked on in bench mode
+    this.benchDrag = null; // set by the first-person controller, which owns the mode
     this._dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2);
     this._planeHit = new THREE.Vector3();
 
@@ -304,7 +306,7 @@ export class Apparatus {
 
   /** Drag an item out of the inventory list: it hangs on the cursor until the button is released. */
   startPlaceDrag(itemId, e) {
-    if (this._drag || this.game.inventoryQty(itemId) < 1) return;
+    if (this._drag || this.bench || this.game.inventoryQty(itemId) < 1) return;
     this._dragPlane.constant = 0;
     this.raycaster.setFromCamera(this.lab.ndcFromEvent(e), this.lab.camera);
     const p = this.raycaster.ray.intersectPlane(this._dragPlane, this._planeHit)?.clone() || new THREE.Vector3();
@@ -453,7 +455,7 @@ export class Apparatus {
     return vesselsUpright(members, poses);
   }
 
-  connect(uidA, portAId, uidB, portBId, { commit = true } = {}) {
+  connect(uidA, portAId, uidB, portBId, { commit = true, preview = false } = {}) {
     let A = this.nodes.get(uidA);
     let B = this.nodes.get(uidB);
     let portA = A?.ports.find((p) => p.id === portAId);
@@ -489,7 +491,7 @@ export class Apparatus {
     this.connections.push(conn);
     this._rebuildAssemblies();
     this._poseAssembly(A.assembly);
-    this._dropToRest(A.assembly);
+    this._dropToRest(A.assembly, !!this.bench);
     this._followWithJacks(jacks);
     this._keepOnBench(A);
     this._refitClamps();
@@ -500,7 +502,7 @@ export class Apparatus {
       this.game.emit('change');
       this.game.notify(`${A.def.name} snapped to ${B.def.name}.`, 'cyan', 'JOINT');
     }
-    if (this.hooks.onChange) this.hooks.onChange();
+    if (!preview && this.hooks.onChange) this.hooks.onChange();
     return conn;
   }
 
@@ -598,13 +600,63 @@ export class Apparatus {
     if (this.hooks.onSelect) this.hooks.onSelect(node);
   }
 
+  /* ---------------- bench mode ---------------- */
+
+  /** Work on one bench only, or on all of them again (null). */
+  setBench(surface) {
+    this.bench = surface;
+    const sel = this.getSelected();
+    if (sel && !this.onBench(sel)) this.select(null);
+    this.hooks.onChange?.();
+  }
+
+  /** The bench top at a spot; pieces may hang over its edge a little. */
+  tableAt(x, z) {
+    const m = 0.2;
+    return this.lab.surfaces.find((s) => s.kind === 'table'
+      && x >= s.bounds.minX - m && x <= s.bounds.maxX + m && z >= s.bounds.minZ - m && z <= s.bounds.maxZ + m) || null;
+  }
+
+  /** Can this piece be handled now? Outside bench mode every piece can. */
+  onBench(node) {
+    if (!this.bench) return true;
+    // a long setup may reach over the edge, so any of its pieces will do
+    return [...node.assembly].some((u) => {
+      const p = this.nodes.get(u).group.position;
+      return this.tableAt(p.x, p.z) === this.bench;
+    });
+  }
+
+  /** Take back a drag that has not been let go yet. */
+  cancelDrag() {
+    const drag = this._drag;
+    if (!drag) return false;
+    this._drag = null;
+    this.lab.controls.enabled = true;
+    this.lab.renderer.domElement.style.cursor = '';
+    if (drag.bottle) drag.bottle.group.position.copy(drag.from);
+    else if (drag.clamp) {
+      const n = this.nodes.get(drag.uid);
+      Object.assign(n.clamp, drag.clamp);
+      n.group.position.copy(drag.origins.get(n.uid));
+      this._refitClamps();
+    } else this.benchDrag.cancel(drag);
+    return true;
+  }
+
+  /** What bench mode should tell the player about the drag in progress. */
+  get dragHint() {
+    return this._drag?.hint || this._drag?.blocked || '';
+  }
+
   /* ---------------- pointer interaction ---------------- */
 
   _activePortHit(ndc) {
     this.raycaster.setFromCamera(ndc, this.lab.camera);
     const hits = this.raycaster.intersectObjects(this.portHits, false);
     for (const h of hits) {
-      if (h.object.userData.active) return h.object.userData.portHit;
+      const { active, portHit } = h.object.userData;
+      if (active && this.onBench(this.nodes.get(portHit.uid))) return portHit;
     }
     return null;
   }
@@ -666,8 +718,15 @@ export class Apparatus {
       this._handlePortClick(port.uid, port.portId);
       return;
     }
-    const node = this._nodeHit(ndc);
-    if (node) {
+    const hit = this._nodeHit(ndc);
+    const node = hit && this.onBench(hit) ? hit : null;
+    const bottle = this.bench && this.lab.stations.looseBottleHit(this.raycaster, this.bench);
+    if (bottle && (!node || bottle.distance < this._hitPoint.distanceTo(this.lab.camera.position))) {
+      this.lab.controls.enabled = false;
+      const from = bottle.entry.group.position.clone();
+      this._drag = { bottle: bottle.entry, from, grab: bottle.point, startX: e.clientX, startY: e.clientY, moved: false, origins: new Map() };
+      this.lab.renderer.domElement.style.cursor = 'grabbing';
+    } else if (node) {
       this.lab.controls.enabled = false;
       const members = node.kind === 'clamp' ? new Set([node.uid]) : this._dragMembers(node);
       this._drag = {
@@ -676,6 +735,8 @@ export class Apparatus {
         startX: e.clientX,
         startY: e.clientY,
         moved: false,
+        onBench: !!this.bench && !node.clamp,
+        detach: e.shiftKey,
         grab: this._hitPoint.clone(),
         origins: new Map([...members].map((m) => [m, this.nodes.get(m).group.position.clone()])),
       };
@@ -719,9 +780,32 @@ export class Apparatus {
       this._dragClamp(drag, e);
       return;
     }
+    if (drag.onBench) {
+      this.benchDrag.move(drag, e);
+      return;
+    }
     const delta = this._dragDelta(drag, e);
     if (!delta) return;
-    // clamp the assembly inside the bench top
+    if (drag.bottle) {
+      const lim = this._limits(this.bench);
+      const p = drag.from.clone().add(delta);
+      drag.bottle.group.position.set(THREE.MathUtils.clamp(p.x, lim.minX, lim.maxX), drag.from.y, THREE.MathUtils.clamp(p.z, lim.minZ, lim.maxZ));
+      return;
+    }
+    this._slide(drag, delta);
+    if (this.selectedUid) this.boxHelper.setFromObject(this.getSelected().group);
+  }
+
+  /** How far the middle of a piece may go on a bench. */
+  _limits(table) {
+    const b = (table || this.lab.surfaceById('bench')).bounds;
+    return { minX: b.minX + 0.12, maxX: b.maxX - 0.12, minZ: b.minZ + 0.08, maxZ: b.maxZ };
+  }
+
+  /** Move the dragged pieces from where they started, but not over the edge of their bench. */
+  _slide(drag, delta) {
+    const first = drag.origins.values().next().value;
+    const lim = this._limits(this.bench || this.tableAt(first.x, first.z));
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const [uidValue, origin] of drag.origins) {
       const n = this.nodes.get(uidValue);
@@ -731,16 +815,15 @@ export class Apparatus {
       minZ = Math.min(minZ, origin.z);
       maxZ = Math.max(maxZ, origin.z);
     }
-    if (minX + delta.x < -1.22) delta.x = -1.22 - minX;
-    if (maxX + delta.x > 1.22) delta.x = 1.22 - maxX;
-    if (minZ + delta.z < -0.48) delta.z = -0.48 - minZ;
-    if (maxZ + delta.z > 0.56) delta.z = 0.56 - maxZ;
+    if (minX + delta.x < lim.minX) delta.x = lim.minX - minX;
+    if (maxX + delta.x > lim.maxX) delta.x = lim.maxX - maxX;
+    if (minZ + delta.z < lim.minZ) delta.z = lim.minZ - minZ;
+    if (maxZ + delta.z > lim.maxZ) delta.z = lim.maxZ - maxZ;
     for (const [uidValue, origin] of drag.origins) {
       const n = this.nodes.get(uidValue);
       if (!n) continue;
       n.group.position.set(origin.x + delta.x, origin.y, origin.z + delta.z);
     }
-    if (this.selectedUid) this.boxHelper.setFromObject(this.getSelected().group);
   }
 
   _handlePointerUp(e) {
@@ -758,8 +841,10 @@ export class Apparatus {
         this.removeNode(drag.uid); // dropped back on the list
         return;
       }
+      if (drag.bottle) return;
       if (drag.moved) {
         if (drag.clamp) this._dropClamp(drag);
+        else if (drag.onBench) this.benchDrag.drop(drag);
         else this._settleAssembly(drag.uid);
         this.syncToState(true);
         this.game.emit('change');
@@ -908,14 +993,15 @@ export class Apparatus {
     }
   }
 
-  /** Slide a long setup sideways when its far end would hang over the edge of the synthesis bench. */
+  /** Slide a long setup sideways when its far end would hang over the edge of the bench. */
   _keepOnBench(node) {
     const x0 = this._rootOf([...node.assembly].map((u) => this.nodes.get(u))).group.position.x;
-    if (x0 < BENCH.minX || x0 > BENCH.maxX) return;
+    if (!this.bench && (x0 < BENCH.minX || x0 > BENCH.maxX)) return;
+    const { minX, maxX } = this.bench ? this._limits(this.bench) : { minX: -BENCH.reach, maxX: BENCH.reach };
     const members = [...this._dragMembers(node)].map((u) => this.nodes.get(u));
-    const xs = members.filter((n) => n.kind !== 'condenser').map((n) => n.group.position.x);
-    const over = Math.max(...xs) - BENCH.reach;
-    const room = Math.min(...xs) + BENCH.reach;
+    const xs = members.filter((n) => this.bench || n.kind !== 'condenser').map((n) => n.group.position.x);
+    const over = Math.max(...xs) - maxX;
+    const room = Math.min(...xs) - minX;
     const dx = over > 0 ? -Math.min(over, Math.max(0, room)) : room < 0 ? -room : 0;
     if (dx) for (const n of members) n.group.position.x += dx;
   }
@@ -1067,7 +1153,9 @@ export class Apparatus {
       if (!p) return;
       Object.assign(n.clamp, looseClamp());
       this._poseArm(n);
-      n.group.position.set(THREE.MathUtils.clamp(p.x, -1.3, 1.1), -n.bounds.min.y, THREE.MathUtils.clamp(p.z, -0.55, 0.55));
+      const at = drag.origins.get(n.uid);
+      const b = (this.bench || this.tableAt(at.x, at.z) || this.lab.surfaceById('bench')).bounds;
+      n.group.position.set(THREE.MathUtils.clamp(p.x, b.minX + 0.04, b.maxX - 0.24), -n.bounds.min.y, THREE.MathUtils.clamp(p.z, b.minZ + 0.01, b.maxZ - 0.01));
     }
     this.boxHelper.setFromObject((this.getSelected() || n).group);
   }

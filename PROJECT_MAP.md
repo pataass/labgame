@@ -51,6 +51,7 @@ C:\games\labgame\
 │   │   ├── clamping.js     # Retort stand + clamp rules: grip zones, reach, clamp state and pose
 │   │   ├── seating.js      # Where a vessel rests on a mantle or lab jack (seatHeight, clampJack)
 │   │   ├── apparatus.js    # Apparatus class: node graph, joint rules (canMate, needsAdapter), drag, select, jacks, highlights
+│   │   ├── benchDrag.js     # BenchDrag: bench mode dragging, joint preview, Shift to detach, undo of a drag
 │   │   ├── labVisuals.js   # Shared visuals: MAT materials, CanvasTextures, boxes/cylinders, bottles, boxes, screens, floor decals
 │   │   ├── firstPerson.js  # FirstPersonController: PointerLockControls, WASD, held item, placement/snap ghosts, pouring
 │   │   └── stations.js     # Physical lab stations: analytical bench, stockroom shelves, supplier terminal, crates, packaging desk, drop-off pad
@@ -72,6 +73,7 @@ C:\games\labgame\
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
 │   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
+│   ├── benchmodetest.mjs   # Bench mode (Q): enter/leave, build, move and take apart a setup with the mouse
 │   ├── savetest.mjs        # Play screen, saved labs, sandbox mode, unreadable and old saves; UV-Vis reads concentration
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
@@ -89,6 +91,8 @@ C:\games\labgame\
 **Play screen and saves:** `saves.js` lists the labs, each under its own key. The game boots with the last played lab in the scene and `game.playing` false: `ui/start.js` shows, the clock and simulation stand still and nothing is saved. `loadLab()` in `main.js` swaps the lab in the scene without a page reload; `openMenu()` saves and returns to the play screen. A save that cannot be read keeps its key, is listed as unreadable and is never written over, because a new lab always takes a free key. `?play` in the address skips the play screen (test scripts use it).
 
 **Physics / interaction:** `apparatus.js` handles the 3D bench interaction layer: pointer-down selects glassware or activates a port ring; drag moves an entire snapped assembly (vessels travel with their mantle/jack); click-to-snap connects compatible NS joints (cone↔socket, same size). After every joint change `rig.js` poses the whole setup, so the result never depends on the snapping order; joints that would tilt a flask are refused. Vessels rest on supports at heights from `seating.js`, and lab jacks adjust themselves to the vessel above. A clamp is its own node (`node.clamp`, rules in `clamping.js`): it sits on a stand's rod and may hold one piece of glass, which counts as support for that setup; `_refitClamps()` puts clamps back on their rod and glass after every move and lets go of glass that went out of reach. `main.js` creates the stations before `apparatus.loadFromState()`, because the balance pan is a surface vessels can stand on. `firstPerson.js` adds an optional walk mode (PointerLockControls, WASD, E to use stations, placement ghosts, pouring). `stations.js` builds physical lab stations (analytical bench with balance/pH/UV-Vis screens, stockroom, supplier terminal, delivery crates, packaging desk, drop-off pad).
+
+**Bench mode (Q):** `firstPerson.js` owns the mode (`enterBench`, `leaveBench`, camera, hints); Q opens the bench looked at while walking, or the one last clicked with the free cursor. Q or Esc leaves and restores the view. `apparatus.bench` is the active bench surface: only pieces on it can be handled and nothing can be placed from stock. `benchDrag.js` goes back to the starting poses on every mouse move and then really connects or sets down the pieces, so the preview is the result. Shift and drag pulls one piece off; Esc during a drag undoes it. The mode itself is not saved.
 
 **UI / HUD layers:** Tabbed views — Bench (3D canvas + side panel), Store (catalog + cart), Inventory (deliveries/equipment/reagents/bottles), Contracts (board + inspection), Labeler (GHS label printer). `main.js` owns the `ctx` object shared by all UI modules and exposes `window.CHEMWORKS` for automation tests.
 
@@ -154,4 +158,4 @@ npm run preview      # serve dist/ http://localhost:4173
 
 **Save files:** `localStorage` key `chemworks.save.v1` for the first lab (the only one older versions know) and `chemworks.save.v1.<id>` for the others. `chemworks.save.v1.unreadable-<time>` keys are copies an earlier version made of saves it could not read; they are listed like any other save. The .exe keeps its own localStorage in `%APPDATA%\CHEMWORKS` under the origin `app://chemworks`; changing that origin or `productName` would orphan desktop saves.
 
-**Tests:** `npm run preview` then `node scripts/smoke.mjs` (Contract #1), `node scripts/playthrough.mjs` (all 5 contracts), `node scripts/pointertest.mjs` (mouse interaction), `node scripts/_fptest.mjs` (walk mode). `smoke.mjs` fails on console errors and warnings, WebGL included. Scripts write screenshots to `scripts/shots/`.
+**Tests:** `npm run preview` then `node scripts/smoke.mjs` (Contract #1), `node scripts/playthrough.mjs` (all 5 contracts), `node scripts/pointertest.mjs` (mouse interaction), `node scripts/_fptest.mjs` (walk mode), `node scripts/benchmodetest.mjs` (bench mode). `smoke.mjs` fails on console errors and warnings, WebGL included. Scripts write screenshots to `scripts/shots/`.

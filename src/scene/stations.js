@@ -1176,6 +1176,20 @@ export function createStations(lab, game, apparatus, ctx) {
     looseReagents.push(entry);
     return entry;
   };
+  /** The reagent bottle a ray hits on one bench: { entry, point, distance } or null. */
+  stations.looseBottleHit = (raycaster, bench) => {
+    for (const hit of raycaster.intersectObject(looseRoot, true)) {
+      if (hit.object.isLineSegments) continue;
+      const entry = looseReagents.find((r) => {
+        let o = hit.object;
+        while (o && o !== r.group) o = o.parent;
+        return !!o;
+      });
+      const p = entry?.group.position;
+      if (p && apparatus.tableAt(p.x, p.z) === bench) return { entry, point: hit.point.clone(), distance: hit.distance };
+    }
+    return null;
+  };
   stations.takeLooseReagent = (entry) => {
     const idx = looseReagents.indexOf(entry);
     if (idx >= 0) looseReagents.splice(idx, 1);
