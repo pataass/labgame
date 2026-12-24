@@ -1,7 +1,7 @@
 // Dev smoke test: drives the built app in headless Chrome via puppeteer-core.
 // Usage: node scripts/smoke.mjs [url]
 import puppeteer from 'puppeteer-core';
-import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, isProblem, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -24,7 +24,7 @@ page.on('console', (msg) => {
   const type = msg.type();
   const text = msg.text();
   logs.push(`[${type}] ${text}`);
-  if (type === 'error' || type === 'warn' || type === 'warning') errors.push(`[console.${type}] ${text}`);
+  if (isProblem(msg)) errors.push(`[console.${type}] ${text}`);
 });
 page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}\n${err.stack || ''}`));
 page.on('requestfailed', (req) => errors.push(`[requestfailed] ${req.url()} ${req.failure()?.errorText}`));

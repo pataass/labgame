@@ -1,6 +1,6 @@
 // Verifies bench mode (Q): entering and leaving, building and moving a setup with real mouse drags, pulling pieces off.
 import puppeteer from 'puppeteer-core';
-import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, isProblem, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 
 const URL = process.argv[2] || 'http://localhost:4173/?play';
@@ -14,7 +14,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 const errors = [];
-page.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) errors.push(m.text()); });
+page.on('console', (m) => { if (isProblem(m)) errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(e.message));
 let failed = 0;
 const check = (name, ok, detail = '') => {

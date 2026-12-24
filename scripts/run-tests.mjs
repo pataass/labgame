@@ -29,7 +29,7 @@ function run(name) {
     const child = spawn(process.execPath, [`scripts/${name}.mjs`, `http://127.0.0.1:${port}/${query && `?${query}`}`], {
       env: { ...process.env, ...(noGpu ? { CHEMWORKS_NO_GPU: '1' } : {}) },
     });
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (output += d));
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d) => (output += d));
     child.on('error', (err) => { output += err.stack; });
     child.on('close', (code) => {
       console.log(`${code === 0 ? 'PASS' : 'FAIL'}  ${name}  (${Math.round((Date.now() - started) / 1000)} s)`);

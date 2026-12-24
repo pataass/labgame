@@ -24,7 +24,7 @@ There are two kinds of lab. **Contracts** is the game described below. **Sandbox
 ./start.sh test    # runs the browser tests
 ```
 
-It needs Node.js 22 or newer, and Chrome or Chromium for the tests.
+It needs Node.js 20.19+ or 22.12+, and Chrome or Chromium for the tests.
 
 ### Windows .exe
 

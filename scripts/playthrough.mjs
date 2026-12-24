@@ -2,7 +2,7 @@
 // Chemistry, distillation and shipping validation all run through the real app code;
 // only the waiting for deliveries is fast-forwarded.
 import puppeteer from 'puppeteer-core';
-import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, isProblem, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -20,7 +20,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 const errors = [];
 page.on('console', (msg) => {
-  if (['error', 'warn', 'warning'].includes(msg.type())) errors.push(`[console.${msg.type()}] ${msg.text()}`);
+  if (isProblem(msg)) errors.push(`[console.${msg.type()}] ${msg.text()}`);
 });
 page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}\n${err.stack || ''}`));
 page.on('requestfailed', (req) => errors.push(`[requestfailed] ${req.url()} ${req.failure()?.errorText}`));

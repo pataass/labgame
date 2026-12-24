@@ -25,10 +25,18 @@ jobs:
       - run: ./start.sh test
       - name: The game starts and answers
         run: |
-          ./start.sh > /tmp/start.log 2>&1 &
-          for i in $(seq 30); do curl -sf http://localhost:4173/ | grep -q CHEMWORKS && exit 0; sleep 1; done
+          cd / && "$GITHUB_WORKSPACE/start.sh" > /tmp/start.log 2>&1 &
+          for i in $(seq 30); do curl -sf --max-time 2 http://localhost:4173/ | grep -q CHEMWORKS && exit 0; sleep 1; done
           cat /tmp/start.log; exit 1
+      - name: A second start finds the running game
+        run: ./start.sh | grep -q 'already running'
+      - name: Work mode starts Claude Code beside the game
+        run: |
+          mkdir -p /tmp/bin && printf '#!/bin/sh\necho claude in "$PWD"\n' > /tmp/bin/claude && chmod +x /tmp/bin/claude
+          PATH="/tmp/bin:$PATH" ./start.sh work | grep "claude in $GITHUB_WORKSPACE"
+          pkill -f 'vite.* preview'; sleep 1
+          PATH="/tmp/bin:$PATH" ./start.sh work | grep "claude in $GITHUB_WORKSPACE"
       - name: The menu entry is valid
         run: |
           ./start.sh menu
-          grep -q "start.sh" ~/.local/share/applications/chemworks.desktop
+          grep -q "^Exec=\"$GITHUB_WORKSPACE/start.sh\"$" ~/.local/share/applications/chemworks.desktop
