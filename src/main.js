@@ -32,7 +32,6 @@ const elContracts = $('stat-contracts');
 const badgeCart = $('badge-cart');
 const badgeDeliveries = $('badge-deliveries');
 const badgeContracts = $('badge-contracts');
-const elTabHint = $('tab-hint');
 const elTabs = $('tabs');
 const toastsEl = $('toasts');
 const modalRoot = $('modal-root');
@@ -50,24 +49,18 @@ const hooks = {
 const apparatus = new Apparatus(lab, game, hooks);
 const sim = new ChemistrySim(apparatus, game);
 
-/* ---------------- tab hints ---------------- */
-const TAB_HINTS = {
-  bench: 'Click glassware to select it, drag to move it. In first person: WASD to walk, E to use, TAB to free the cursor.',
-  store: 'Orders arrive after 15 lab minutes. Unpack them in Inventory or at the crate.',
-  inventory: 'Select a vessel on the bench to add reagents; unpack arrived deliveries here.',
-  contracts: 'The deadline starts when you accept a contract.',
-  labeler: 'Shipping checks declared values against the bottle’s measured contents.',
-};
-
 const ui = {};
 const current = { view: 'bench' };
 
 function switchTab(name) {
   if (!['bench', 'store', 'inventory', 'contracts', 'labeler'].includes(name)) return;
   current.view = name;
-  document.querySelectorAll('#tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+  document.querySelectorAll('#tabs .tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === name);
+    if (b.dataset.view === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   document.querySelectorAll('#views .view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
-  elTabHint.textContent = TAB_HINTS[name] || '';
   if (name === 'bench') {
     requestAnimationFrame(() => {
       lab.resize();
@@ -206,8 +199,9 @@ function getTutorialSteps() {
   const flask = nodes.find((n) => ['rbFlask250', 'rbFlask500'].includes(baseId(n.itemId))) || null;
   const path = flask ? sim.findDistillPath(flask.uid) : null;
   const assembled = !!(path && path.receiver && path.hasCondenser);
-  const charged = nodes.some(
-    (n) => n.kind === 'vessel' && n.contents && n.contents.volume >= 150 && n.contents.ethanol >= 10
+  // Distilling drains the flask, so ethanol in the receiver or a bottle also counts as poured.
+  const charged = game.state.bottles.some(hasEthanol) || nodes.some(
+    (n) => n.kind === 'vessel' && n.contents && n.contents.ethanol >= 1 && (n.def.role === 'receiver' || (n.contents.volume >= 150 && n.contents.ethanol >= 10))
   );
   const collected =
     nodes.some((n) => n.def.role === 'receiver' && n.contents && n.contents.volume >= 100) ||
@@ -267,14 +261,15 @@ ui.contracts = createContractsUI(game, ctx);
 ui.labeler = createLabelerUI(game, ctx);
 
 /* ---------------- toasts ---------------- */
-const TOAST_TITLES = { info: 'LAB', amber: 'NOTICE', red: 'ALERT', green: 'OK', cyan: 'LAB' };
+const TOAST_TITLES = { amber: 'Notice', red: 'Alert' };
+const toastTitle = (s) => (s === 'UV-VIS' ? 'UV-Vis' : s.charAt(0) + s.slice(1).toLowerCase());
 function showToast({ message, kind = 'info', title = '' }) {
   if (!toastsEl) return;
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
   const titleEl = document.createElement('div');
   titleEl.className = 'toast-title';
-  titleEl.textContent = title || TOAST_TITLES[kind] || 'LAB';
+  titleEl.textContent = title ? toastTitle(title) : TOAST_TITLES[kind] || 'Lab';
   const msgEl = document.createElement('div');
   msgEl.className = 'toast-msg';
   msgEl.textContent = message;
@@ -293,7 +288,7 @@ function updateHeader() {
   elBudget.textContent = formatMoney(s.budget);
   elClock.textContent = game.clockLabel();
   elDeliveries.textContent = String(s.deliveries.length);
-  elContracts.textContent = `${s.contracts.completed.length} DONE`;
+  elContracts.textContent = String(s.contracts.completed.length);
 
   const cartCount = Object.values(s.cart || {}).reduce((a, b) => a + (Number(b) || 0), 0);
   badgeCart.hidden = cartCount <= 0;
@@ -302,8 +297,7 @@ function updateHeader() {
   const arrivedCount = s.deliveries.filter((d) => s.clock >= d.eta).length;
   badgeDeliveries.hidden = s.deliveries.length <= 0;
   badgeDeliveries.textContent = arrivedCount > 0 ? String(arrivedCount) : String(s.deliveries.length);
-  badgeDeliveries.classList.toggle('amber', arrivedCount === 0 && s.deliveries.length > 0);
-  badgeDeliveries.classList.toggle('cyan', arrivedCount > 0);
+  badgeDeliveries.classList.toggle('attention', arrivedCount > 0);
 
   badgeContracts.hidden = s.contracts.active.length <= 0;
   badgeContracts.textContent = String(s.contracts.active.length);
@@ -314,7 +308,7 @@ function updateLiveTexts() {
   document.querySelectorAll('[data-eta]').forEach((el) => {
     const eta = Number(el.dataset.eta);
     const remaining = eta - clock;
-    el.textContent = remaining <= 0 ? 'ready to unpack' : `ETA ${Math.ceil(remaining)} lab min`;
+    el.textContent = remaining <= 0 ? 'Ready to unpack' : `Arrives in ${Math.ceil(remaining)} lab min`;
   });
   document.querySelectorAll('[data-deadline]').forEach((el) => {
     const deadline = Number(el.dataset.deadline);
@@ -349,14 +343,13 @@ elTabs.addEventListener('click', (e) => {
 /* ---------------- reset modal ---------------- */
 function openResetModal() {
   modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><span class="modal-title">NEW LAB</span></div>
+    <div class="modal-head"><h2 class="modal-title" style="margin:0">Delete this save and start a new lab?</h2></div>
     <div class="modal-body">
-      <div class="big">Delete this save</div>
-      <div style="margin-top:4px">Your budget, inventory, bottles, deliveries, contracts and assembled apparatus are erased. You start again with the starter kit and $500. This cannot be undone.</div>
+      <p>Your budget, inventory, bottles, deliveries, contracts and assembled apparatus are erased. You start again with the starter kit and $500. This cannot be undone.</p>
     </div>
     <div class="modal-foot">
-      <button class="btn ghost" data-reset-action="cancel">CANCEL</button>
-      <button class="btn danger" data-reset-action="confirm">DELETE SAVE</button>
+      <button class="btn" data-reset-action="cancel">Cancel</button>
+      <button class="btn danger" data-reset-action="confirm">Delete save</button>
     </div>
   </div></div>`;
 }
@@ -364,13 +357,10 @@ function openUnreadableSaveModal(kind) {
   const detail =
     kind === 'kept'
       ? 'A copy of the old save was kept and will not be overwritten. This is a new lab, and it saves as usual.'
-      : 'The old save could not be copied, so it is left as it is and this lab is not being saved. To save again, press NEW LAB, which deletes the old save.';
+      : 'The old save could not be copied, so it is left as it is and this lab is not being saved. To save again, press New lab, which deletes the old save.';
   modalRoot.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><span class="modal-title">SAVE NOT LOADED</span></div>
-    <div class="modal-body">
-      <div class="big">Your save could not be read</div>
-      <div style="margin-top:4px">${detail}</div>
-    </div>
+    <div class="modal-head"><h2 class="modal-title" style="margin:0">Your save could not be read</h2></div>
+    <div class="modal-body"><p>${detail}</p></div>
     <div class="modal-foot">
       <button class="btn" data-reset-action="cancel">OK</button>
     </div>

@@ -57,7 +57,7 @@ function open(title, sub, figure, body, note) {
   const root = document.getElementById('modal-root');
   const before = document.activeElement;
   root.innerHTML = `<div class="modal-back"><div class="modal data-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="modal-head"><div><div class="modal-title">${esc(title)}</div><div class="item-cs">${esc(sub)}</div></div><button class="btn small" data-modal-action="close">CLOSE</button></div>
+    <div class="modal-head"><div><div class="modal-title">${esc(title)}</div><div class="item-cs">${esc(sub)}</div></div><button class="btn" data-modal-action="close">Close</button></div>
     <div class="modal-body ${figure ? 'ds-split' : ''}">${figure}<div>${body}</div></div>
     <div class="ds-note">${esc(note)}</div>
   </div></div>`;

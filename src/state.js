@@ -1,5 +1,6 @@
 import { emptyContents } from './sim/chemistry.js';
 import { ITEMS } from './data/catalog.js';
+import { looseClamp } from './scene/clamping.js';
 import { isSupport, seatHeight } from './scene/seating.js';
 
 export const SAVE_KEY = 'chemworks.save.v1';
@@ -39,9 +40,10 @@ export function createInitialState() {
         contents: emptyContents(),
         mantle: null,
       },
+      ...starterStand(),
     ],
     connections: [],
-    heldItem: null, // glassware/hardware in the player's hands: { itemId, contents, burette }
+    heldItem: null, // glassware/hardware in the player's hands: { itemId, contents, burette, clamps }
     contracts: {
       active: [],
       completed: [],
@@ -54,14 +56,35 @@ export function createInitialState() {
       shipments: 0,
       spills: 0,
     },
-    tutorialDismissed: false,
     glasswareRev: GLASSWARE_REV,
     createdAt: Date.now(),
   };
 }
 
-/** Raised when the glass models change shape, so older saves are refitted once. */
-const GLASSWARE_REV = 2;
+/** The stand every lab starts with, at the back left of the bench, with two clamps on it. */
+function starterStand() {
+  const at = { position: [-1.2, 0, -0.36], quaternion: [0, 0, 0, 1], contents: null };
+  return [
+    { uid: 'node-stand-1', itemId: 'retortStand', ...at },
+    { uid: 'node-clamp-1', itemId: 'clamp', ...at, clamp: { ...looseClamp(), stand: 'node-stand-1', height: 0.62 } },
+    { uid: 'node-clamp-2', itemId: 'clamp', ...at, clamp: { ...looseClamp(), stand: 'node-stand-1', height: 1.0 } },
+  ];
+}
+
+/**
+ * Up to revision 2 the stand on the bench was scenery and clamps were part of a
+ * bought stand. Put the real one there, and hand out the clamps of owned stands.
+ */
+function addStandAndClamps(s) {
+  const isStand = (e) => ITEMS[e?.itemId]?.kind === 'stand';
+  const owned =
+    (s.inventory || []).filter(isStand).reduce((n, e) => n + e.qty, 0) + [...(s.placements || []), s.heldItem].filter(isStand).length;
+  if (owned) s.inventory = [...(s.inventory || []), { uid: uid('inv'), itemId: 'clamp', qty: owned * 2 }];
+  s.placements = [...(s.placements || []), ...starterStand()];
+}
+
+/** Raised when the bench models change, so older saves are refitted once. */
+const GLASSWARE_REV = 3;
 const OLD_SEAT = { mantle: 0.14, jack: 0.46 };
 
 /**
@@ -122,7 +145,6 @@ function refitGlassware(s) {
   for (const e of [...placed, s.heldItem]) {
     if (e?.contents && ITEMS[e.itemId]?.role === 'receiver' && e.contents.distilled == null) e.contents.distilled = e.contents.ethanol || 0;
   }
-  s.glasswareRev = GLASSWARE_REV;
 }
 
 /**
@@ -138,7 +160,10 @@ export function loadState() {
     if (!raw) return { state: createInitialState(), unreadable: null };
     const parsed = JSON.parse(raw);
     if (parsed?.version !== 1) throw new Error(`Unknown save version: ${parsed?.version}`);
-    if ((parsed.glasswareRev || 1) < GLASSWARE_REV) refitGlassware(parsed);
+    const rev = parsed.glasswareRev || 1;
+    if (rev < 2) refitGlassware(parsed);
+    if (rev < 3) addStandAndClamps(parsed);
+    parsed.glasswareRev = GLASSWARE_REV;
     // Merge in any newly added top-level fields without losing the save.
     const base = createInitialState();
     const state = {
@@ -289,6 +314,7 @@ export class Game {
         const def = ITEMS[line.itemId];
         const qty = def && def.kind === 'reagent' ? line.qty * (def.pack || 1) : line.qty;
         this.addInventory(line.itemId, qty);
+        for (const [id, n] of Object.entries(def?.includes || {})) this.addInventory(id, n * line.qty);
       }
     }
     this.state.deliveries.splice(idx, 1);
@@ -373,12 +399,12 @@ export class Game {
     const mins = Math.floor(total % 1440);
     const hh = String(Math.floor(mins / 60)).padStart(2, '0');
     const mm = String(Math.floor(mins % 60)).padStart(2, '0');
-    return `DAY ${day} · ${hh}:${mm}`;
+    return `Day ${day}, ${hh}:${mm}`;
   }
 
   deadlineLabel(deadline) {
     const remaining = deadline - this.state.clock;
-    if (remaining <= 0) return 'EXPIRED';
+    if (remaining <= 0) return 'Expired';
     const h = Math.floor(remaining / 60);
     const m = Math.floor(remaining % 60);
     if (h >= 24) {

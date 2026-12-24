@@ -11,6 +11,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ITEMS } from '../data/catalog.js';
 import { addReagent, analyzeContents, cloneContents } from '../sim/chemistry.js';
 import { canMate, needsAdapter } from './apparatus.js';
+import { clampPose, STAND } from './clamping.js';
 import { createGlassware } from './glassware.js';
 import { seatHeight } from './seating.js';
 import {
@@ -31,8 +32,8 @@ const SPEED = 2.15;
 const RADIUS = 0.27;
 const EYE = 1.62;
 const SPAWN = { x: 0.25, z: 2.75, yaw: 0.0 };
-const LOCKED_HINT = 'WASD move · MOUSE look · E use · LMB place / pour · RMB or G drop · TAB release cursor';
-const FREE_HINT = 'Drag empty space to orbit · Click glassware to select · ENTER FIRST-PERSON to walk the lab';
+const LOCKED_HINT = 'WASD to walk, E to pick up or use, left click to place or pour, G to put away, Tab to free the cursor';
+const FREE_HINT = 'Drag a piece to move it. Drag empty space to look around.';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -216,7 +217,7 @@ export class FirstPersonController {
   }
 
   _showPointerError() {
-    this.game.notify('Pointer lock was blocked. Click ENTER FIRST-PERSON again or use the orbit view.', 'amber', 'FIRST PERSON');
+    this.game.notify('Pointer lock was blocked. Click Walk the lab again, or keep using this view.', 'amber', 'FIRST PERSON');
   }
 
   unlock() {
@@ -395,7 +396,7 @@ export class FirstPersonController {
         o.receiveShadow = false;
       }
     });
-    return { group: g, ports: built.ports || [] };
+    return { group: g, poseArm: built.poseArm };
   }
 
   _normalizeWrapper(visual, targetH = 0.27, maxScale = 0.72) {
@@ -470,28 +471,44 @@ export class FirstPersonController {
       this.game.notify('None left in stock on the shelf.', 'amber', 'STOCKROOM');
       return;
     }
-    const built = createGlassware(def);
-    const visual = built.group;
-    const ghost = this._ghostForItem(def);
-    const scale = this._normalizeWrapper(visual, 0.27, 0.68);
-    const wrapper = this._makeHeldWrapper(visual, scale);
     this.game.removeInventory(itemId, 1);
     this.game.state.heldItem = { itemId, contents: null, burette: null };
     this.game.commit();
-    const held = {
+    this._holdItem(this.game.state.heldItem);
+  }
+
+  /** Put an apparatus item in the player's hands: { itemId, contents, burette, clamps }. */
+  _holdItem(item) {
+    const def = ITEMS[item.itemId];
+    const built = createGlassware(def);
+    const visual = built.group;
+    const ghost = this._ghostForItem(def);
+    // a stand is carried with its clamps on
+    for (const c of item.clamps || []) {
+      const onRod = (part, parent) => {
+        part.position.set(0, c.height, STAND.rodZ);
+        part.rotation.y = c.yaw;
+        parent.add(part);
+      };
+      onRod(createGlassware(ITEMS[c.itemId]).group, visual);
+      onRod(this._ghostForItem(ITEMS[c.itemId]).group, ghost.group);
+    }
+    const scale = this._normalizeWrapper(visual, 0.27, 0.68);
+    this._attachHeld({
       kind: 'apparatusItem',
-      itemId,
+      itemId: item.itemId,
       def,
       visual,
-      wrapper,
+      wrapper: this._makeHeldWrapper(visual, scale),
       ghostVisual: ghost.group,
+      poseGhostArm: ghost.poseArm,
       ports: built.ports || [],
       bounds: built.bounds,
-      contents: null,
-      fromShelf: true,
+      contents: item.contents ? cloneContents(item.contents) : null,
+      burette: item.burette ? { ...item.burette } : null,
+      clamps: item.clamps || null,
       viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
-    };
-    this._attachHeld(held);
+    });
   }
 
   pickupShelfReagent(itemId) {
@@ -581,53 +598,18 @@ export class FirstPersonController {
     if (!def) return;
     const contents = node.contents ? cloneContents(node.contents) : null;
     const burette = node.burette ? { ...node.burette } : null;
-    const built = createGlassware(def);
-    const visual = built.group;
-    const ghost = this._ghostForItem(def);
-    const scale = this._normalizeWrapper(visual, 0.27, 0.68);
-    const wrapper = this._makeHeldWrapper(visual, scale);
+    const clamps = node.kind === 'stand' ? this.apparatus.standClamps(node) : null;
     this.apparatus.removeNode(uid, { returnToInventory: false, commit: false });
-    this.game.state.heldItem = { itemId, contents, burette };
+    this.game.state.heldItem = { itemId, contents, burette, clamps };
     this.apparatus.syncToState(true);
     this.game.emit('change');
-    const held = {
-      kind: 'apparatusItem',
-      itemId,
-      def,
-      visual,
-      wrapper,
-      ghostVisual: ghost.group,
-      ports: built.ports || [],
-      bounds: built.bounds,
-      contents,
-      burette,
-      fromBench: true,
-      viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
-    };
-    this._attachHeld(held);
+    this._holdItem(this.game.state.heldItem);
   }
 
   /** Put the saved in-hand item back into the player's hands after a reload. */
   restoreHeldItem() {
     const saved = this.game.state.heldItem;
-    const def = saved && ITEMS[saved.itemId];
-    if (!def || this.hold) return;
-    const built = createGlassware(def);
-    const visual = built.group;
-    const scale = this._normalizeWrapper(visual, 0.27, 0.68);
-    this._attachHeld({
-      kind: 'apparatusItem',
-      itemId: saved.itemId,
-      def,
-      visual,
-      wrapper: this._makeHeldWrapper(visual, scale),
-      ghostVisual: this._ghostForItem(def).group,
-      ports: built.ports || [],
-      bounds: built.bounds,
-      contents: saved.contents ? cloneContents(saved.contents) : null,
-      burette: saved.burette ? { ...saved.burette } : null,
-      viewmodel: { base: [0.3, -0.3, -0.62], rot: [0.0, -0.42, 0.08], scale },
-    });
+    if (saved && ITEMS[saved.itemId] && !this.hold) this._holdItem(saved);
   }
 
   /* ================================================================ */
@@ -639,6 +621,7 @@ export class FirstPersonController {
     if (!h) return;
     if (h.kind === 'apparatusItem') {
       this.game.addInventory(h.itemId, 1);
+      for (const c of h.clamps || []) this.game.addInventory(c.itemId, 1);
       this.game.state.heldItem = null;
       if (h.contents && h.contents.volume > 0.5) {
         this.game.notify(
@@ -668,10 +651,20 @@ export class FirstPersonController {
     const t = this.placeTarget;
     if (h.kind === 'apparatusItem') {
       if (!t) {
-        this._denyPlacement('Aim at a workbench, the analytical balance, or a compatible ground-glass socket.');
+        this._denyPlacement(h.def.kind === 'clamp' ? 'Aim at a retort stand rod, or at glassware next to a stand.' : 'Aim at a workbench, the analytical balance, or a compatible ground-glass socket.');
         return;
       }
       const contents = h.contents ? cloneContents(h.contents) : undefined;
+      if (t.type === 'clamp') {
+        const node = this.apparatus.createNode(h.itemId);
+        this.apparatus.fitClamp(node.uid, t);
+        this.game.state.heldItem = null;
+        this.apparatus.syncToState(true);
+        this.game.emit('change');
+        if (!t.glass) this.game.notify('Clamp fitted to the retort stand.', 'cyan', 'CLAMP');
+        this._releaseHeld();
+        return;
+      }
       if (t.type === 'snap') {
         const node = this.apparatus.createNode(h.itemId, {
           position: t.position.toArray(),
@@ -710,6 +703,7 @@ export class FirstPersonController {
           this._denyPlacement('Could not place that part.');
           return;
         }
+        this.apparatus.fitStandClamps(node, h.clamps);
         this.apparatus._fitJacks();
         this.game.state.heldItem = null;
         this.apparatus.syncToState(true);
@@ -975,8 +969,11 @@ export class FirstPersonController {
       };
     }
     const inset = surf.kind === 'pan' ? 0.012 : 0.07;
-    let x = clamp(sh.point.x, b.minX + inset, b.maxX - inset);
-    let z = clamp(sh.point.z, b.minZ + inset, b.maxZ - inset);
+    const base = def?.kind === 'stand' ? held.bounds.max : null; // the whole base plate has to rest on the bench
+    const insetX = base ? base.x : inset;
+    const insetZ = base ? base.z : inset;
+    let x = clamp(sh.point.x, b.minX + insetX, b.maxX - insetX);
+    let z = clamp(sh.point.z, b.minZ + insetZ, b.maxZ - insetZ);
     let y = surf.y - (held.bounds && def?.kind !== 'vessel' ? held.bounds.min.y : 0);
     let onSupport = null;
     if (surf.kind === 'table' && def?.kind === 'vessel') {
@@ -1033,7 +1030,7 @@ export class FirstPersonController {
         this.pourTarget = ah.node;
         this.ghost.visible = false;
         this._setPrompt({
-          key: 'HOLD LMB / F',
+          key: 'Hold click or F',
           text: `Pour ${h.def.name} into ${shortName(ah.node.def)}`,
         });
         return;
@@ -1046,16 +1043,25 @@ export class FirstPersonController {
         const shelf = st.surface.kind === 'shelf';
         h.ghostVisual.rotation.set(0, shelf ? Math.PI / 2 : 0.55, 0);
         if (shelf) this.ghost.scale.setScalar(0.85);
-        this._setPrompt({ key: 'LMB', text: `Place ${h.def.name} on ${st.surface.label}` });
+        this._setPrompt({ key: 'Click', text: `Place ${h.def.name} on ${st.surface.label}` });
       } else {
         this.ghost.visible = false;
-        this._setPrompt({ info: true, text: 'Aim at an open vessel to pour, or at a bench surface to set the bottle down · G put away' });
+        this._setPrompt({ info: true, text: 'Aim at an open vessel to pour, or at a bench surface to set the bottle down. G puts it away' });
       }
       return;
     }
 
     if (h.kind === 'apparatusItem') {
-      const snap = this._computePortSnap(h);
+      const snap = h.def.kind === 'clamp' ? this.apparatus.clampTarget(this.raycaster, null, 3) : this._computePortSnap(h);
+      if (snap?.type === 'clamp') {
+        this.placeTarget = snap;
+        const pose = clampPose(snap.clamp, snap.stand.group, snap.glass);
+        this._setGhost(h.ghostVisual, pose.position, pose.quaternion, 1);
+        h.ghostVisual.rotation.set(0, 0, 0);
+        h.poseGhostArm(pose.arm);
+        this._setPrompt({ key: 'Click', text: snap.glass ? `Clamp ${shortName(snap.glass.def)}` : 'Fit the clamp to the stand' });
+        return;
+      }
       if (snap?.type === 'blocked') {
         this.ghost.visible = false;
         this._setPrompt({ info: true, text: snap.text });
@@ -1066,8 +1072,8 @@ export class FirstPersonController {
         this._setGhost(h.ghostVisual, snap.position, snap.quaternion, 1);
         h.ghostVisual.rotation.set(0, 0, 0);
         this._setPrompt({
-          key: 'LMB',
-          text: `Snap ${shortName(h.def)} onto ${shortName(snap.node.def)} · ${snap.port.size} ${snap.port.type}`,
+          key: 'Click',
+          text: `Snap ${shortName(h.def)} onto ${shortName(snap.node.def)} (${snap.port.size})`,
         });
         return;
       }
@@ -1078,10 +1084,10 @@ export class FirstPersonController {
         this._setGhost(h.ghostVisual, st.position, null, shelf ? 0.85 : 1);
         h.ghostVisual.rotation.set(0, shelf ? Math.PI / 2 : 0, 0);
         const where = st.onSupport ? st.onSupport.def.name : st.surface.label;
-        this._setPrompt({ key: 'LMB', text: `Place ${shortName(h.def)} on ${where}` });
+        this._setPrompt({ key: 'Click', text: `Place ${shortName(h.def)} on ${where}` });
       } else {
         this.ghost.visible = false;
-        this._setPrompt({ info: true, text: 'Aim at a workbench, the analytical balance, or a compatible ground-glass socket · G drop' });
+        this._setPrompt({ info: true, text: 'Aim at a workbench, the analytical balance, or a compatible ground-glass socket. G puts it away' });
       }
       return;
     }
@@ -1103,11 +1109,11 @@ export class FirstPersonController {
           this.placeTarget = { type: 'box', box };
           this._setGhost(h.ghostVisual, pos, quat, 0.7);
           const bname = h.bottle.label?.name || analyzeContents(h.bottle.contents)?.product?.name || 'bottle';
-          this._setPrompt({ key: 'LMB', text: `Place ${bname} bottle in shipping box` });
+          this._setPrompt({ key: 'Click', text: `Place ${bname} bottle in shipping box` });
         }
       } else {
         this.ghost.visible = false;
-        this._setPrompt({ info: true, text: 'Carry the bottle to the open shipping box on the packaging desk · G put back' });
+        this._setPrompt({ info: true, text: 'Carry the bottle to the open shipping box on the packaging desk. G puts it back' });
       }
       return;
     }
@@ -1129,13 +1135,13 @@ export class FirstPersonController {
         this._setGhost(this.ghostBox.group, this.placeTarget.position, null, 1);
         this.ghost.rotation.y = yaw;
         const label = h.box.sealed ? 'sealed parcel' : 'shipping box';
-        this._setPrompt({ key: 'LMB', text: `Place ${label} on ${surf.label}` });
+        this._setPrompt({ key: 'Click', text: `Place ${label} on ${surf.label}` });
       } else {
         this.ghost.visible = false;
         this._setPrompt({
           info: true,
           text: h.box.sealed
-            ? 'Carry the sealed parcel to the amber outgoing pad · LMB place, or E ship while standing on it'
+            ? 'Carry the sealed parcel to the amber outgoing pad. Click to place it, or press E on the pad to ship'
             : 'Set the box on the packaging desk, put a labelled bottle inside, then press E on it to seal',
         });
       }
@@ -1155,7 +1161,8 @@ export class FirstPersonController {
       if (ud && ud.nodeUid && !ud.portRing && !ud.portHit) {
         const node = this.apparatus.nodes.get(ud.nodeUid);
         if (node) {
-          const prompt = { key: 'E', text: `Pick up ${shortName(node.def)}` };
+          const fitted = node.kind === 'stand' ? this.apparatus.standClamps(node).length : 0;
+          const prompt = { key: 'E', text: `Pick up ${shortName(node.def)}${fitted ? ` with ${fitted} clamp${fitted > 1 ? 's' : ''}` : ''}` };
           this._setPrompt(prompt);
           this.hoveredTarget = { type: 'node', node };
           return;
@@ -1312,14 +1319,14 @@ export class FirstPersonController {
     if (h.kind === 'reagent') {
       const stock = this.game.inventoryQty(h.itemId);
       const unit = h.def.unit || 'mL';
-      this._setHand(`${h.def.name} · ${h.amount.toFixed(0)} ${unit} held · LMB pour / place · G put away${stock < 0.1 ? ' · out of stock' : ''}`);
+      this._setHand(`${h.def.name}, ${h.amount.toFixed(0)} ${unit} in hand${stock < 0.1 ? ', out of stock' : ''}`);
     } else if (h.kind === 'apparatusItem') {
-      this._setHand(`${shortName(h.def)} in hand · LMB place / snap · G drop`);
+      this._setHand(`${shortName(h.def)} in hand`);
     } else if (h.kind === 'shippingBottle') {
       const name = h.bottle.label?.name || analyzeContents(h.bottle.contents)?.product?.name || 'Bottle';
-      this._setHand(`${name} bottle in hand · LMB place in shipping box · G put back`);
+      this._setHand(`${name} bottle in hand`);
     } else if (h.kind === 'box') {
-      this._setHand(`${h.box.sealed ? 'Sealed parcel' : 'Shipping box'} in hand · LMB place · G put back`);
+      this._setHand(`${h.box.sealed ? 'Sealed parcel' : 'Shipping box'} in hand`);
     }
   }
 

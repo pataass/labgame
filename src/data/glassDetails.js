@@ -26,6 +26,7 @@ const EXTRA = {
   ],
   labJack: () => [['Platform height', `${JACK.min}–${JACK.max} mm`], ['Material', 'Steel']],
   heatingMantle: () => [['Fits', 'Round-bottom flasks, 250 and 500 mL'], ['Heater', '0–450 °C, power dial 0–100%']],
+  clamp: () => [['Reach', 'Up to 190 mm from the rod'], ['Holds', 'Flask necks, condensers and columns'], ['Material', 'Zinc-plated steel, rubber jaws']],
   retortStand: () => [['Dimensions', '60 cm rod, 2 clamps'], ['Material', 'Cast-iron base, stainless steel rod'], ['Bench model', 'Simplified, not to scale']],
   bottlePack: () => [['Material', 'Amber glass, PP caps'], ['Capacity', '3 × 250 mL']],
 };

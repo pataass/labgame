@@ -1,6 +1,5 @@
 import { ITEMS, formatPack } from '../data/catalog.js';
 import { analyzeContents } from '../sim/chemistry.js';
-import { formatMoney } from '../state.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,8 +61,8 @@ export function createInventoryUI(game, ctx) {
   function render() {
     const sel = ctx.getSelectedVessel();
     const selInfo = sel
-      ? `<span class="cyan mono">${esc(sel.def.name)}</span> · <span class="mono">${f1(sel.contents.volume)} mL · ${f1(sel.contents.temp)} °C · pH ${f2(sel.analysis?.pH ?? 7)}</span>`
-      : `<span class="muted">No vessel selected on the 3D bench.</span>`;
+      ? `<span>Reagents go into <b>${esc(sel.def.name)}</b></span><span>${f1(sel.contents.volume)} mL, ${f1(sel.contents.temp)} °C, pH ${f2(sel.analysis?.pH ?? 7)}</span>`
+      : `<span>Select a vessel on the bench to add reagents or fill bottles.</span>`;
 
     const equipment = game.state.inventory.filter((e) => ['glassware', 'hardware'].includes(ITEMS[e.itemId]?.category));
     const reagents = game.state.inventory.filter((e) => ITEMS[e.itemId]?.kind === 'reagent');
@@ -71,19 +70,16 @@ export function createInventoryUI(game, ctx) {
     // ---- deliveries ----
     const deliveries = [...game.state.deliveries].sort((a, b) => a.eta - b.eta);
     const deliveryHTML = deliveries.length
-      ? deliveries.map((d) => {
+      ? `<div class="rows">${deliveries.map((d) => {
           const remaining = Math.max(0, d.eta - game.state.clock);
           const arrived = game.state.clock >= d.eta;
-          const lines = d.items.map((l) => `${ITEMS[l.itemId]?.name || l.itemId} ×${l.qty}`).join(' · ');
-          return `<div class="delivery-card ${arrived ? 'arrived' : ''}">
-            <div>
-              <div class="row" style="gap:8px"><span class="mono tiny ${arrived ? 'green' : 'amber'}">${arrived ? 'ARRIVED' : 'IN TRANSIT'}</span><span class="delivery-eta" data-eta="${d.eta}">${arrived ? 'ready to unpack' : `ETA ${Math.ceil(remaining)} lab min`}</span></div>
-              <div class="delivery-items">${esc(lines)}</div>
-            </div>
-            <button class="btn small ${arrived ? 'primary' : ''}" data-inv-action="unpack" data-id="${esc(d.id)}" ${arrived ? '' : 'disabled'}>UNPACK</button>
+          const lines = d.items.map((l) => `${ITEMS[l.itemId]?.name || l.itemId} ×${l.qty}`).join(', ');
+          return `<div>
+            <div><b data-eta="${d.eta}">${arrived ? 'Ready to unpack' : `Arrives in ${Math.ceil(remaining)} lab min`}</b><div class="inv-meta">${esc(lines)}</div></div>
+            <button class="btn ${arrived ? 'primary' : ''}" data-inv-action="unpack" data-id="${esc(d.id)}" ${arrived ? '' : 'disabled'}>Unpack</button>
           </div>`;
-        }).join('')
-      : `<div class="empty-note" style="text-align:left;padding:4px 0">No deliveries on the way.</div>`;
+        }).join('')}</div>`
+      : '<div class="empty-note">No deliveries on the way.</div>';
 
     // ---- equipment ----
     const equipHTML = equipment.length
@@ -92,12 +88,12 @@ export function createInventoryUI(game, ctx) {
           const canPlace = game.inventoryQty(e.itemId) > 0;
           return `<div class="inv-card">
             <div class="inv-name"><span>${esc(def.name)}</span><span class="inv-qty">×${e.qty}</span></div>
-            <div class="inv-meta">${esc(def.nameCs)}${def.brand ? ` · ${esc(def.brand)}` : ''}</div>
-            <div class="inv-meta specs">${(def.joints || []).map((j) => `<span class="spec joint">${esc(j)}</span>`).join(' ') || '<span class="spec">no ground joint</span>'}</div>
-            <div class="inv-actions"><button class="btn small cyan" data-inv-action="place" data-id="${esc(e.itemId)}" ${canPlace ? '' : 'disabled'}>PLACE ON BENCH</button></div>
+            <div class="inv-meta">${esc(def.nameCs)}${def.brand ? `, ${esc(def.brand)}` : ''}</div>
+            ${def.joints?.length ? `<div class="item-specs">${def.joints.map((j) => `<span class="spec joint">${esc(j.replace(' · ', ' '))}</span>`).join('')}</div>` : ''}
+            <div class="inv-actions"><button class="btn small" data-inv-action="place" data-id="${esc(e.itemId)}" ${canPlace ? '' : 'disabled'}>Place on bench</button></div>
           </div>`;
         }).join('')}</div>`
-      : `<div class="empty-note" style="text-align:left;padding:4px 0">Everything you own is on the bench.</div>`;
+      : `<div class="empty-note">Everything you own is on the bench.</div>`;
 
     // ---- reagents ----
     const reagentHTML = reagents.length
@@ -107,79 +103,69 @@ export function createInventoryUI(game, ctx) {
           const ghs = (def.ghs || []).map((h) => `<span class="spec hazard">${esc(h)}</span>`).join(' ');
           return `<div class="inv-card">
             <div class="inv-name"><span>${esc(def.name)}</span><span class="inv-qty">${f1(e.qty)} ${esc(unit)}</span></div>
-            <div class="inv-meta">${esc(def.nameCs)} · ${esc(def.formula || '')} ${ghs}</div>
+            <div class="inv-meta">${esc([def.nameCs, def.formula].filter(Boolean).join(', '))}</div>
+            ${ghs ? `<div class="item-specs">${ghs}</div>` : ''}
             <div class="inv-actions">
               <input type="number" min="0" step="0.1" value="${esc(amountOf(e.itemId))}" data-amount="${esc(e.itemId)}" aria-label="Amount in ${esc(unit)}" />
-              <span class="mono tiny dim">${esc(unit)}</span>
-              <button class="btn small ${sel ? 'primary' : ''}" data-inv-action="add" data-id="${esc(e.itemId)}" ${sel && e.qty > 0 ? '' : 'disabled'}>ADD TO VESSEL</button>
+              <span class="small">${esc(unit)}</span>
+              <button class="btn small ${sel ? 'primary' : ''}" data-inv-action="add" data-id="${esc(e.itemId)}" ${sel && e.qty > 0 ? '' : 'disabled'}>Add to vessel</button>
             </div>
           </div>`;
         }).join('')}</div>`
-      : `<div class="empty-note" style="text-align:left;padding:4px 0">No reagents in stock.</div>`;
+      : `<div class="empty-note">No reagents in stock.</div>`;
 
     // ---- bottles ----
     const bottleHTML = game.state.bottles.length
-      ? game.state.bottles.map((b, i) => {
+      ? `<div class="rows">${game.state.bottles.map((b, i) => {
           if (!b.contents) {
             const canFill = !!sel && sel.contents.volume > 0.3;
-            return `<div class="bottle-row">
-              <div><div class="mono" style="font-size:12px">Bottle #${String(i + 1).padStart(2, '0')}</div><div class="inv-meta">amber glass · 250 mL · empty</div></div>
-              <div class="row"><span class="bottle-status">EMPTY</span><button class="btn small ${canFill ? 'cyan' : ''}" data-inv-action="fill" data-id="${esc(b.uid)}" ${canFill ? '' : 'disabled'}>FILL FROM SELECTED VESSEL</button></div>
+            return `<div>
+              <div><b>Bottle ${i + 1}</b><div class="inv-meta">Empty, 250 mL</div></div>
+              <button class="btn small" data-inv-action="fill" data-id="${esc(b.uid)}" ${canFill ? '' : 'disabled'}>Fill from selected vessel</button>
             </div>`;
           }
           const a = analyzeContents(b.contents);
           const label = b.label;
-          const haz = label ? (label.hazards.length ? label.hazards.join(' + ') : 'no GHS hazard') : '';
-          return `<div class="bottle-row">
+          const haz = label ? (label.hazards.length ? label.hazards.join(' and ') : 'no GHS hazard') : '';
+          return `<div>
             <div>
-              <div class="mono" style="font-size:12px">Bottle #${String(i + 1).padStart(2, '0')} · <span class="cyan">${esc(a.product?.name || 'Solution')}</span> · ${f1(a.volume)} mL · ${esc(measured(a))}</div>
-              <div class="inv-meta">${label ? `Label: ${esc(label.name)} / ${esc(label.formula)} · ${esc(label.value)} ${esc(label.valueUnit || '')} · ${esc(label.batchId)} · ${esc(haz)}` : 'No label yet'}</div>
+              <b>Bottle ${i + 1}: ${esc(a.product?.name || 'Solution')}, ${f1(a.volume)} mL, ${esc(measured(a))}</b>
+              <div class="inv-meta">${label ? `Label ${esc(label.batchId)}: ${esc(label.name)} (${esc(label.formula)}), ${esc(label.value)} ${esc(label.valueUnit || '')}, ${esc(haz)}` : 'No label yet'}</div>
             </div>
             <div class="row">
-              <span class="bottle-status ${label ? 'labeled' : 'filled'}">${label ? 'LABELLED' : 'FILLED'}</span>
-              <button class="btn small ${label ? '' : 'primary'}" data-inv-action="label" data-id="${esc(b.uid)}">${label ? 'EDIT LABEL' : 'LABEL'}</button>
-              <button class="btn small danger" data-inv-action="discard" data-id="${esc(b.uid)}" title="Discard this bottle">DISCARD</button>
+              <button class="btn small ${label ? '' : 'primary'}" data-inv-action="label" data-id="${esc(b.uid)}">${label ? 'Edit label' : 'Make label'}</button>
+              <button class="btn small danger" data-inv-action="discard" data-id="${esc(b.uid)}" title="Discard this bottle and its contents">Discard</button>
             </div>
           </div>`;
-        }).join('')
-      : `<div class="empty-note" style="text-align:left;padding:4px 0">No shipping bottles. They are in the store under Consumables.</div>`;
+        }).join('')}</div>`
+      : '<div class="empty-note">No shipping bottles. They are in the store under Consumables.</div>';
 
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
-        <div>
-          <h1 class="page-title">LAB <em>INVENTORY</em></h1>
-          <div class="page-sub">${equipment.length + reagents.length} items in stock, ${deliveries.length} deliveries, ${game.state.bottles.length} bottles</div>
-        </div>
-        <div class="row">
-          <span class="mono tiny dim">BUDGET</span>
-          <span class="mono" style="font-size:16px;color:var(--amber)">${formatMoney(game.state.budget)}</span>
-          <button class="btn small" data-inv-action="go-bench">OPEN 3D BENCH</button>
-        </div>
+        <h1 class="page-title">Inventory</h1>
+        <button class="btn" data-inv-action="go-bench">Go to the bench</button>
       </div>
 
-      <div class="panel-block" style="margin-bottom:18px">
-        <div class="panel-head"><span class="panel-title">SELECTED VESSEL</span><span class="mono tiny dim">reagents go in here</span></div>
-        <div class="panel-body" style="padding:10px 12px">${selInfo}</div>
-      </div>
+      <div class="active-vessel">${selInfo}</div>
 
-      <div class="inv-section">
-        <div class="section-title">DELIVERIES</div>
+      <div class="page-section">
+        <div class="section-title">Deliveries</div>
         ${deliveryHTML}
       </div>
 
-      <div class="inv-section">
-        <div class="section-title">GLASSWARE &amp; HARDWARE</div>
+      <div class="page-section">
+        <div class="section-title">Glassware and hardware</div>
         ${equipHTML}
       </div>
 
-      <div class="inv-section">
-        <div class="section-title">REAGENTS <span class="dim" style="letter-spacing:0;text-transform:none">· ${sel ? 'add to the selected vessel' : 'select a vessel on the 3D bench first'}</span></div>
+      <div class="page-section">
+        <div class="section-title">Reagents</div>
         ${reagentHTML}
       </div>
 
-      <div class="inv-section">
-        <div class="section-title">SHIPPING BOTTLES</div>
-        <div class="panel-block"><div class="panel-body" style="padding:4px 12px">${bottleHTML}</div></div>
+      <div class="page-section">
+        <div class="section-title">Shipping bottles</div>
+        ${bottleHTML}
       </div>
     </div>`;
   }

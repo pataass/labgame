@@ -10,8 +10,11 @@ const f1 = (n) => Number(n || 0).toFixed(1);
 function bottleSummary(b) {
   const a = analyzeContents(b.contents);
   const val = a.productKey === 'ethanol' ? `${f1(a.purity)}% v/v` : ['hcl', 'cuso4', 'naoh'].includes(a.productKey) ? `${a[`${a.productKey}Conc`].toFixed(3)} M` : `pH ${a.pH.toFixed(2)}`;
-  return `${b.label ? b.label.name : a.product?.name || 'Solution'} · ${f1(a.volume)} mL · ${val}`;
+  return `${b.label ? b.label.name : a.product?.name || 'Solution'}, ${f1(a.volume)} mL, ${val}`;
 }
+
+const section = (title, cards, empty = '') =>
+  `<div class="page-section"><div class="section-title">${title}</div>${cards ? `<div class="contract-grid">${cards}</div>` : `<div class="empty-note">${empty}</div>`}</div>`;
 
 export function createContractsUI(game, ctx) {
   const root = document.getElementById('view-contracts');
@@ -44,18 +47,18 @@ export function createContractsUI(game, ctx) {
         return;
       }
       const unlockedHtml = res.unlocked.length
-        ? `<div style="margin-top:12px"><div class="mono tiny amber" style="letter-spacing:.12em;margin-bottom:5px">NEW IN THE CATALOG</div><div class="mono small">${res.unlocked.map((n) => `▸ ${esc(n)}`).join('<br/>')}</div></div>`
+        ? `<p><b>New in the store</b></p><ul>${res.unlocked.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
         : '';
       const nextHtml = res.newlyAvailable.length
-        ? `<div style="margin-top:12px"><div class="mono tiny cyan" style="letter-spacing:.12em;margin-bottom:5px">NEW CONTRACTS</div><div class="mono small">${res.newlyAvailable.map((c) => `▸ #${c.id.slice(1)} ${esc(c.title)}`).join('<br/>')}</div></div>`
+        ? `<p><b>New contracts</b></p><ul>${res.newlyAvailable.map((c) => `<li>${esc(c.title)}</li>`).join('')}</ul>`
         : '';
-      openModal(`<div class="modal-head"><span class="modal-title">SHIPMENT ACCEPTED</span><span class="mono tiny green">${esc(contract.company)}</span></div>
+      openModal(`<div class="modal-head"><span class="modal-title">${esc(contract.company)} accepted the shipment</span></div>
         <div class="modal-body">
           <div class="big">+${formatMoney(res.reward)}</div>
-          <div style="margin-top:4px">Contract #${contract.id.slice(1)} is complete and the payment is in your budget.</div>
+          <p>Contract #${contract.id.slice(1)} is complete and the payment is in your budget.</p>
           ${unlockedHtml}${nextHtml}
         </div>
-        <div class="modal-foot"><button class="btn primary" data-modal-action="close">CONTINUE</button></div>`);
+        <div class="modal-foot"><button class="btn primary" data-modal-action="close">Continue</button></div>`);
     }
   });
 
@@ -92,19 +95,19 @@ export function createContractsUI(game, ctx) {
         .map((c) => `<div class="check ${c.pass ? '' : 'fail'}"><span class="${c.pass ? 'ck' : 'cx'}">${c.pass ? '✓' : '✗'}</span><span><b>${esc(c.label)}:</b> ${esc(c.detail)}</span></div>`)
         .join('');
       if (result.ok) {
-        openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · PASSED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
+        openModal(`<div class="modal-head"><span class="modal-title">Inspection passed</span></div>
           <div class="modal-body">
             <div class="check-list">${rows}</div>
-            <div style="margin-top:14px">Ship this bottle to <b>${esc(contract.company)}</b> for <span class="amber mono">${formatMoney(contract.reward)}</span>?</div>
+            <p>Ship this bottle to ${esc(contract.company)} for <b>${formatMoney(contract.reward)}</b>?</p>
           </div>
-          <div class="modal-foot"><button class="btn ghost" data-modal-action="close">CANCEL</button><button class="btn primary" data-modal-action="confirm" data-contract="${esc(id)}" data-bottle="${esc(bottle.uid)}">SHIP</button></div>`);
+          <div class="modal-foot"><button class="btn" data-modal-action="close">Cancel</button><button class="btn primary" data-modal-action="confirm" data-contract="${esc(id)}" data-bottle="${esc(bottle.uid)}">Ship</button></div>`);
       } else {
-        openModal(`<div class="modal-head"><span class="modal-title">SHIPPING INSPECTION · REJECTED</span><button class="btn tiny ghost" data-modal-action="close">✕</button></div>
+        openModal(`<div class="modal-head"><span class="modal-title">Inspection failed</span></div>
           <div class="modal-body">
             <div class="check-list">${rows}</div>
-            <div style="margin-top:14px" class="muted">Nothing was shipped. Fix the failed checks and inspect the bottle again.</div>
+            <p>Nothing was shipped. Fix the failed checks and inspect the bottle again.</p>
           </div>
-          <div class="modal-foot"><button class="btn primary" data-modal-action="close">CLOSE</button></div>`);
+          <div class="modal-foot"><button class="btn primary" data-modal-action="close">Close</button></div>`);
       }
     }
   });
@@ -118,26 +121,28 @@ export function createContractsUI(game, ctx) {
     const chosen = labeled.some((b) => b.uid === shipSel[active.id]) ? shipSel[active.id] : labeled[0]?.uid || '';
     shipSel[active.id] = chosen;
     const options = labeled.length
-      ? labeled.map((b) => `<option value="${esc(b.uid)}" ${b.uid === chosen ? 'selected' : ''}>${esc(bottleSummary(b))} · ${esc(b.label.batchId)}</option>`).join('')
+      ? labeled.map((b) => `<option value="${esc(b.uid)}" ${b.uid === chosen ? 'selected' : ''}>${esc(b.label.batchId)}: ${esc(bottleSummary(b))}</option>`).join('')
       : `<option value="">No labelled bottles</option>`;
-    return `<div class="contract-card active">
-      <div class="row" style="justify-content:space-between">
-        <span class="contract-company">#${contract.id.slice(1)} · ${esc(contract.company)}</span>
+    return `<div class="contract-card">
+      <div class="contract-top">
+        <span>#${contract.id.slice(1)} for ${esc(contract.company)}</span>
         <span class="deadline ${urgent ? 'urgent' : ''}" data-deadline="${active.deadline}">${esc(game.deadlineLabel(active.deadline))}</span>
       </div>
       <div class="contract-title">${esc(contract.title)}</div>
-      <div class="contract-brief">${esc(contract.brief)}</div>
-      <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="req-chip">${esc(r)}</span>`).join('')}</div>
-      <div><button class="btn small" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button></div>
+      <div class="small">${esc(contract.brief)}</div>
+      <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="spec">${esc(r)}</span>`).join('')}</div>
       <details>
-        <summary class="mono tiny dim" style="cursor:pointer;letter-spacing:.08em">PROCEDURE (${contract.steps.length} steps)</summary>
-        <ol class="small muted" style="margin:8px 0 0;padding-left:18px;line-height:1.6">${contract.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+        <summary>Procedure, ${contract.steps.length} steps</summary>
+        <ol>${contract.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       </details>
       <div class="ship-box">
-        <label class="field">SELECT LABELLED BOTTLE</label>
-        <select aria-label="Labelled bottle" data-ship-select="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>${options}</select>
-        <button class="btn primary block" data-contract-action="validate" data-id="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>VALIDATE &amp; SHIP · +${formatMoney(contract.reward)}</button>
-        ${labeled.length ? '' : '<div class="mono tiny dim" style="text-align:center">Fill a shipping bottle and apply a GHS label first.</div>'}
+        <label class="field">Labelled bottle<select data-ship-select="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>${options}</select></label>
+        ${labeled.length ? '' : '<div class="small muted">Fill a shipping bottle and apply a GHS label first.</div>'}
+        <div class="contract-foot">
+          <span class="reward">${formatMoney(contract.reward)}</span>
+          <span class="row"><button class="btn" data-contract-action="sheet" data-id="${esc(contract.id)}">Data sheet</button>
+          <button class="btn primary" data-contract-action="validate" data-id="${esc(contract.id)}" ${labeled.length ? '' : 'disabled'}>Inspect and ship</button></span>
+        </div>
       </div>
     </div>`;
   }
@@ -145,18 +150,18 @@ export function createContractsUI(game, ctx) {
   function renderAvailable(contract) {
     const failed = game.state.contracts.failed.some((f) => f.id === contract.id);
     return `<div class="contract-card">
-      <div class="row" style="justify-content:space-between">
-        <span class="contract-company">#${contract.id.slice(1)} · ${esc(contract.company)}</span>
+      <div class="contract-top">
+        <span>#${contract.id.slice(1)} for ${esc(contract.company)}</span>
         <span class="deadline">${contract.deadlineHours} h deadline</span>
       </div>
       <div class="contract-title">${esc(contract.title)}</div>
-      <div class="contract-brief">${esc(contract.brief)}</div>
-      <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="req-chip">${esc(r)}</span>`).join('')}</div>
-      ${failed ? '<div class="mono tiny red">You missed the last deadline. Accepting again starts a new one.</div>' : ''}
+      <div class="small">${esc(contract.brief)}</div>
+      <div class="contract-req">${contractRequirements(contract).map((r) => `<span class="spec">${esc(r)}</span>`).join('')}</div>
+      ${failed ? '<div class="small red">You missed the last deadline. Accepting again starts a new one.</div>' : ''}
       <div class="contract-foot">
-        <span class="reward">+${formatMoney(contract.reward)}</span>
-        <button class="btn" style="margin-left:auto" data-contract-action="sheet" data-id="${esc(contract.id)}">DATA SHEET</button>
-        <button class="btn ${failed ? 'cyan' : 'primary'}" data-contract-action="accept" data-id="${esc(contract.id)}">${failed ? 'ACCEPT AGAIN' : 'ACCEPT CONTRACT'}</button>
+        <span class="reward">${formatMoney(contract.reward)}</span>
+        <span class="row"><button class="btn" data-contract-action="sheet" data-id="${esc(contract.id)}">Data sheet</button>
+        <button class="btn primary" data-contract-action="accept" data-id="${esc(contract.id)}">${failed ? 'Accept again' : 'Accept'}</button></span>
       </div>
     </div>`;
   }
@@ -176,40 +181,30 @@ export function createContractsUI(game, ctx) {
       .join('');
     const locked = all
       .filter((c) => !completedIds.includes(c.id) && !activeIds.includes(c.id) && !c.requires.every((r) => completedIds.includes(r)))
-      .map((c) => `<div class="contract-card" style="opacity:.55">
-        <div class="contract-company">#${c.id.slice(1)} · ${esc(c.company)}</div>
+      .map((c) => `<div class="contract-card quiet">
+        <div class="contract-top"><span>#${c.id.slice(1)} for ${esc(c.company)}</span><span>${formatMoney(c.reward)}</span></div>
         <div class="contract-title">${esc(c.title)}</div>
-        <div class="contract-req"><span class="req-chip">LOCKED · complete ${c.requires.map((r) => '#' + r.slice(1)).join(' & ')}</span><span class="req-chip">reward <b>${formatMoney(c.reward)}</b></span></div>
+        <div class="small muted">Opens after ${c.requires.map((r) => '#' + r.slice(1)).join(' and ')}</div>
       </div>`).join('');
     const completed = all
       .filter((c) => completedIds.includes(c.id))
-      .map((c) => `<div class="contract-card done" style="opacity:.8">
-        <div class="row" style="justify-content:space-between"><span class="contract-company">#${c.id.slice(1)} · ${esc(c.company)}</span><span class="mono tiny green">✓ DELIVERED</span></div>
+      .map((c) => `<div class="contract-card quiet">
+        <div class="contract-top"><span>#${c.id.slice(1)} for ${esc(c.company)}</span><span class="green">Paid ${formatMoney(c.reward)}</span></div>
         <div class="contract-title">${esc(c.title)}</div>
-        <div class="contract-foot"><span class="mono tiny dim">paid</span><span class="reward">+${formatMoney(c.reward)}</span></div>
       </div>`).join('');
 
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
         <div>
-          <h1 class="page-title">CONTRACT <em>BOARD</em></h1>
-          <div class="page-sub">${activeIds.length} ACTIVE · ${completedIds.length} COMPLETED</div>
-        </div>
-        <div class="row">
-          <span class="mono tiny dim">BUDGET</span>
-          <span class="mono" style="font-size:16px;color:var(--amber)">${formatMoney(game.state.budget)}</span>
+          <h1 class="page-title">Contracts</h1>
+          <div class="page-sub">A deadline starts when you accept. It runs on the lab clock, where one real second is one lab minute.</div>
         </div>
       </div>
 
-      <div class="section-title">ACTIVE CONTRACTS</div>
-      ${active ? `<div class="contract-grid" style="margin-bottom:20px">${active}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">No active contracts. Deadlines run on the lab clock, where 1 real second is 1 lab minute.</div>`}
-
-      <div class="section-title">AVAILABLE CONTRACTS</div>
-      ${available ? `<div class="contract-grid" style="margin-bottom:20px">${available}</div>` : `<div class="empty-note" style="text-align:left;padding:0 0 18px">${completedIds.length === all.length ? `All ${all.length} contracts are complete.` : 'Complete an active contract to open the next one.'}</div>`}
-
-      ${locked ? `<div class="section-title">LOCKED</div><div class="contract-grid" style="margin-bottom:20px">${locked}</div>` : ''}
-
-      ${completed ? `<div class="section-title">COMPLETED</div><div class="contract-grid">${completed}</div>` : ''}
+      ${active ? section('Active', active) : ''}
+      ${section('Available', available, completedIds.length === all.length ? `All ${all.length} contracts are complete.` : 'Complete an active contract to open the next one.')}
+      ${locked ? section('Later', locked) : ''}
+      ${completed ? section('Completed', completed) : ''}
     </div>`;
   }
 

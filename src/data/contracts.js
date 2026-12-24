@@ -8,7 +8,7 @@ import { PRODUCTS } from './catalog.js';
 export const CONTRACTS = {
   c1: {
     id: 'c1',
-    company: 'NORTHWIND PHARMA',
+    company: 'Northwind Pharma',
     title: 'Solvent recovery: ethanol concentrate',
     brief:
       'Our extraction line sends us 60% ethanol wash. Order the wash from the catalog, distil it to at least 70% and ship 100 mL back.',
@@ -38,7 +38,7 @@ export const CONTRACTS = {
 
   c2: {
     id: 'c2',
-    company: 'VLTAVA ANALYTICAL',
+    company: 'Vltava Analytical',
     title: '0.10 M hydrochloric acid, 250 mL',
     brief:
       'We need a fresh batch of dilute HCl for a titration workshop. Prepare 250 mL at 0.10 M from your 1.0 M stock, bottle it and label it correctly.',
@@ -66,7 +66,7 @@ export const CONTRACTS = {
 
   c3: {
     id: 'c3',
-    company: 'BOHEMIA BIOTECH',
+    company: 'Bohemia Biotech',
     title: 'Copper(II) sulfate, 0.50 M / 150 mL',
     brief:
       'A staining protocol needs 150 mL of 0.50 M copper(II) sulfate. Dissolve the pentahydrate in distilled water and ship a properly labelled bottle.',
@@ -95,7 +95,7 @@ export const CONTRACTS = {
 
   c4: {
     id: 'c4',
-    company: 'KŘEMŽE BREWERY',
+    company: 'Křemže Brewery',
     title: 'Neutralization: pH 7 saline, 100 mL',
     brief:
       'Our water panel needs a neutralized reference solution. Take 100 mL of 0.10 M HCl to pH 7 with 1.0 M NaOH, without overshooting. A drop of phenolphthalein helps.',
@@ -123,7 +123,7 @@ export const CONTRACTS = {
 
   c5: {
     id: 'c5',
-    company: 'NORTHWIND PHARMA',
+    company: 'Northwind Pharma',
     title: 'High-purity ethanol, 200 mL (≥82%)',
     brief:
       'Follow-up order. Use a larger flask and a Vigreux column to reach 82%+ ethanol. This is our qualifying batch for the long-term supply contract.',

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createGlassware, MATERIALS, setGlassEnvironment } from './glassware.js';
-import { ITEMS } from '../data/catalog.js';
+import { MATERIALS, setGlassEnvironment } from './glassware.js';
 import { sharedBoxGeo, boxMesh, makeCanvasTexture, MAT } from './labVisuals.js';
 
 const FLOOR_Y = -0.92;
@@ -443,13 +442,6 @@ export class LabScene {
       room.add(boxMesh(0.42, 0.022, 0.03, trimMat, x, -0.27, 0.635));
     }
     this.addCollider(-1.5, 1.5, -0.72, 0.72, 'synthesis bench');
-
-    // decorative retort stand on the bench (left rear)
-    const stand = createGlassware(ITEMS.retortStand);
-    stand.group.position.set(-1.24, 0, -0.34);
-    stand.group.rotation.y = 0.35;
-    stand.group.scale.setScalar(0.86);
-    room.add(stand.group);
 
     // ---- analytical bench (right side) ----
     const aBench = boxMesh(1.7, 0.09, 1.4, benchMat, 3.2, -0.045, 0, true);

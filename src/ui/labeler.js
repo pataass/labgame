@@ -124,22 +124,20 @@ export function createLabelerUI(game, ctx) {
       : '<span class="lab-none">No GHS hazard pictograms.</span>';
     return `<div class="ghs-label">
       <div class="lab-top">
-        <div><div class="lab-brand">CHEMWORKS LABS</div><div style="font-family:var(--mono);font-size:7px;color:#64748b;letter-spacing:.08em;margin-top:2px">GHS / CLP LABEL</div></div>
-        <div class="lab-batch">BATCH ${esc(batch)}<br/>${esc(dateLabel())}</div>
+        <div><div class="lab-brand">Chemworks Labs</div></div>
+        <div class="lab-batch">Batch ${esc(batch)}<br/>${esc(dateLabel())}</div>
       </div>
       <div>
         <div class="lab-name">${esc(name)}</div>
         <div class="lab-formula">${esc(formula)}</div>
       </div>
       <div class="lab-grid">
-        <div><div class="k">${esc(spec.field.toUpperCase())}</div><div class="v">${esc(value)} ${esc(spec.unit === 'pH' ? '' : spec.unit)}</div></div>
-        <div><div class="k">NET VOLUME</div><div class="v">${f1(analysis.volume)} mL</div></div>
-        <div><div class="k">BATCH ID</div><div class="v">${esc(batch)}</div></div>
-        <div><div class="k">BATCH DATE</div><div class="v">${esc(dateLabel())}</div></div>
+        <div><div class="k">${esc(spec.field.replace(/ \(.*/, ''))}</div><div class="v">${esc(value)} ${esc(spec.unit === 'pH' ? '' : spec.unit)}</div></div>
+        <div><div class="k">Net volume</div><div class="v">${f1(analysis.volume)} mL</div></div>
       </div>
       <div class="lab-hazards">${hazHtml}</div>
       <div class="lab-warn">${esc(statement)}</div>
-      <div class="lab-foot"><span>CHEMWORKS CONTRACT LABORATORY</span><span>KEEP OUT OF REACH OF CHILDREN</span></div>
+      <div class="lab-foot"><span>Keep out of reach of children</span></div>
     </div>`;
   }
 
@@ -194,6 +192,7 @@ export function createLabelerUI(game, ctx) {
       if (state.hazards.has(code)) state.hazards.delete(code);
       else state.hazards.add(code);
       btn.classList.toggle('on', state.hazards.has(code));
+      btn.setAttribute('aria-pressed', state.hazards.has(code));
       updatePreview();
     } else if (action === 'use-measured') {
       const bottle = currentBottle();
@@ -244,12 +243,9 @@ export function createLabelerUI(game, ctx) {
     const bottle = ensureBottle();
     if (!bottle) {
       root.innerHTML = `<div class="scroll-view">
-        <div class="page-head"><div><h1 class="page-title">GHS LABEL <em>PRINTER</em></h1></div></div>
-        <div class="panel-block" style="max-width:620px"><div class="panel-body" style="padding:28px;text-align:center">
-          <div class="mono amber" style="font-size:13px;letter-spacing:.1em;margin-bottom:8px">NO FILLED BOTTLES</div>
-          <div class="small muted" style="line-height:1.7">Select the vessel that holds your product on the 3D bench, then fill an amber bottle from it in Inventory.</div>
-          <div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn cyan" data-label-action="go-bench">OPEN 3D BENCH</button><button class="btn" data-label-action="go-inventory">OPEN INVENTORY</button></div>
-        </div></div>
+        <div class="page-head"><div><h1 class="page-title">Label printer</h1>
+          <div class="page-sub">There is no filled bottle to label yet. Select the vessel that holds your product on the bench, then fill a bottle from it in Inventory.</div></div></div>
+        <div class="btn-row"><button class="btn primary" data-label-action="go-bench">Go to the bench</button><button class="btn" data-label-action="go-inventory">Open inventory</button></div>
       </div>`;
       return;
     }
@@ -265,112 +261,104 @@ export function createLabelerUI(game, ctx) {
     root.innerHTML = `<div class="scroll-view">
       <div class="page-head">
         <div>
-          <h1 class="page-title">GHS LABEL <em>PRINTER</em></h1>
+          <h1 class="page-title">Label printer</h1>
+          <div class="page-sub">Shipping compares the label with what is measured in the bottle.</div>
         </div>
       </div>
 
       <div class="label-layout">
         <!-- LEFT: FORM -->
-        <div class="col" style="gap:12px">
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">BOTTLE</span><span class="mono tiny cyan">${list.length} FILLED</span></div>
-            <div class="panel-body">
+        <div class="stack">
+          <div class="sheet">
+            <h2>Bottle</h2>
+            <div>
               <select data-label-select aria-label="Choose bottle">
                 ${list.map((b) => {
                   const a = analyzeContents(b.contents);
-                  return `<option value="${esc(b.uid)}" ${b.uid === bottle.uid ? 'selected' : ''}>${esc(a.product?.name || 'Solution')} · ${f1(a.volume)} mL · ${b.label ? 'labelled ' + esc(b.label.batchId) : 'unlabelled'}</option>`;
+                  return `<option value="${esc(b.uid)}" ${b.uid === bottle.uid ? 'selected' : ''}>${esc(a.product?.name || 'Solution')}, ${f1(a.volume)} mL, ${b.label ? esc(b.label.batchId) : 'no label'}</option>`;
                 }).join('')}
               </select>
-              <div class="readout-grid" style="margin-top:11px">
-                <div class="readout"><div class="rl">MEASURED ${esc(spec.field.toUpperCase())}</div><div class="rv amber">${spec.measured.toFixed(spec.decimals)}<small>${esc(spec.unit === 'pH' ? '' : spec.unit)}</small></div></div>
-                <div class="readout"><div class="rl">NET VOLUME</div><div class="rv">${f1(analysis.volume)}<small>mL</small></div></div>
-                ${spec.unit === 'pH' ? '' : `<div class="readout"><div class="rl">pH</div><div class="rv cyan">${f2(analysis.pH)}</div></div>`}
-                <div class="readout"><div class="rl">IDENTIFIED AS</div><div class="rv" style="font-size:12px;line-height:1.3">${esc(product?.name || 'Unknown')}</div></div>
-              </div>
+              <dl class="readings pair">
+                <div class="reading"><dt>Measured ${esc(fieldWord(spec))}</dt><dd>${spec.measured.toFixed(spec.decimals)}<small>${esc(spec.unit === 'pH' ? '' : spec.unit)}</small></dd></div>
+                <div class="reading"><dt>Net volume</dt><dd>${f1(analysis.volume)}<small>mL</small></dd></div>
+                ${spec.unit === 'pH' ? '' : `<div class="reading"><dt>pH</dt><dd>${f2(analysis.pH)}</dd></div>`}
+                <div class="reading"><dt>Identified as</dt><dd class="name">${esc(product?.name || 'Unknown')}</dd></div>
+              </dl>
             </div>
           </div>
 
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">LABEL FIELDS</span></div>
-            <div class="panel-body col" style="gap:10px">
-              <label class="field">CHEMICAL NAME
+          <div class="sheet">
+            <h2>Label</h2>
+            <div class="stack">
+              <label class="field">Chemical name
                 <input type="text" data-field="name" value="${esc(state.name)}" placeholder="e.g. Ethanol" autocomplete="off" />
               </label>
-              <label class="field">FORMULA
+              <label class="field">Formula
                 <input type="text" data-field="formula" value="${esc(state.formula)}" placeholder="e.g. C2H5OH" autocomplete="off" />
               </label>
-              <label class="field">${esc(spec.field.toUpperCase())}
+              <label class="field">${esc(spec.field)}
                 <div class="row" style="gap:6px">
                   <input type="text" inputmode="decimal" data-field="value" value="${esc(state.value)}" placeholder="measured ${spec.measured.toFixed(spec.decimals)}" autocomplete="off" />
-                  <button class="btn tiny cyan" data-label-action="use-measured" title="Copy the measured value from the bottle analysis">USE MEASURED</button>
+                  <button class="btn" data-label-action="use-measured" title="Copy the measured value from the bottle analysis">Use measured</button>
                 </div>
               </label>
-              <label class="field">BATCH ID
+              <label class="field">Batch ID
                 <input type="text" data-field="batchId" value="${esc(state.batchId)}" placeholder="CW-000000-01" autocomplete="off" />
               </label>
             </div>
           </div>
 
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">GHS HAZARD PICTOGRAMS</span><span class="mono tiny dim">select all that apply</span></div>
-            <div class="panel-body">
+          <div class="sheet">
+            <h2>Hazard pictograms</h2>
+            <div>
               <div class="hazard-grid">
-                ${Object.values(GHS).map((g) => `<button class="hazard-btn ${state.hazards.has(g.code) ? 'on' : ''}" data-label-action="hazard" data-code="${g.code}" title="${esc(g.name)} · ${esc(g.cs)}">
+                ${Object.values(GHS).map((g) => `<button class="hazard-btn ${state.hazards.has(g.code) ? 'on' : ''}" data-label-action="hazard" data-code="${g.code}" aria-pressed="${state.hazards.has(g.code)}" title="${esc(g.name)}, ${esc(g.cs)}">
                   ${diamondHTML(g.code)}<span class="hazard-name">${esc(g.name)}</span>
                 </button>`).join('')}
               </div>
-              <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each contract lists the pictograms it requires. An extra pictogram fails the inspection, and so does a missing one.</div>
+              <p class="sel-note">Each contract lists the pictograms it requires. An extra pictogram fails the inspection, and so does a missing one.</p>
             </div>
           </div>
         </div>
 
         <!-- MIDDLE: PREVIEW -->
-        <div>
-          <div class="section-title">LABEL PREVIEW</div>
-          <div class="label-preview-wrap" id="label-preview">${previewHTML(analysis, spec)}</div>
-        </div>
+        <div class="label-preview-wrap" id="label-preview">${previewHTML(analysis, spec)}</div>
 
         <!-- RIGHT: ACTIONS / CRITERIA -->
-        <div class="col" style="gap:12px">
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">APPLY TO BOTTLE</span><span class="bottle-status ${bottle.label ? 'labeled' : 'filled'}">${bottle.label ? 'LABELLED' : 'NOT LABELLED'}</span></div>
-            <div class="panel-body">
+        <div class="stack">
+          <div class="sheet">
+            <h2>${bottle.label ? 'On the bottle' : 'No label on the bottle yet'}</h2>
+            <div>
               ${bottle.label
                 ? `<div class="analysis-line"><span>Applied name</span><b>${esc(bottle.label.name)}</b></div>
                    <div class="analysis-line"><span>Formula</span><b>${esc(bottle.label.formula)}</b></div>
                    <div class="analysis-line"><span>${esc(bottle.label.valueLabel || 'Value')}</span><b>${esc(bottle.label.value)} ${esc(bottle.label.valueUnit === 'pH' ? '' : bottle.label.valueUnit || '')}</b></div>
-                   <div class="analysis-line"><span>Hazards</span><b>${bottle.label.hazards.length ? esc(bottle.label.hazards.join(' + ')) : 'none'}</b></div>
+                   <div class="analysis-line"><span>Hazards</span><b>${bottle.label.hazards.length ? esc(bottle.label.hazards.join(', ')) : 'none'}</b></div>
                    <div class="analysis-line"><span>Batch</span><b>${esc(bottle.label.batchId)}</b></div>`
-                : `<div class="small muted" style="line-height:1.6">This bottle has no label yet.</div>`}
-              <button class="btn primary block" style="margin-top:12px" data-label-action="apply">APPLY LABEL TO BOTTLE</button>
-              ${bottle.label ? '<button class="btn danger block small" style="margin-top:7px" data-label-action="remove-label">REMOVE LABEL</button>' : ''}
+                : ''}
+              <div class="btn-row" style="margin-top:12px"><button class="btn primary" data-label-action="apply">${bottle.label ? 'Replace label' : 'Apply label'}</button>
+              ${bottle.label ? '<button class="btn danger" data-label-action="remove-label">Remove label</button>' : ''}</div>
             </div>
           </div>
 
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">INSPECTION CRITERIA</span></div>
-            <div class="panel-body">
+          <div class="sheet">
+            <h2>What the inspection checks</h2>
+            <div>
               <div class="check-list">
-                <div class="check"><span class="dim">–</span><span><b>Identity:</b> name and formula must match the product ordered.</span></div>
-                <div class="check"><span class="dim">–</span><span><b>Declared value:</b> must match the bottle's measured ${esc(fieldWord(spec))}.</span></div>
-                <div class="check"><span class="dim">–</span><span><b>Hazard pictograms:</b> must be exactly the set required for this product.</span></div>
-                <div class="check"><span class="dim">–</span><span><b>Batch ID:</b> must be filled in.</span></div>
+                <div><span><b>Identity:</b> name and formula must match the product ordered.</span></div>
+                <div><span><b>Declared value:</b> must match the bottle's measured ${esc(fieldWord(spec))}.</span></div>
+                <div><span><b>Hazard pictograms:</b> must be exactly the set required for this product.</span></div>
+                <div><span><b>Batch ID:</b> must be filled in.</span></div>
               </div>
-              ${matchingOrders.length ? `<div style="margin-top:12px"><div class="mono tiny amber" style="letter-spacing:.1em;margin-bottom:5px">ACTIVE CONTRACTS FOR THIS PRODUCT</div>${matchingOrders.map((c) => {
+              ${matchingOrders.length ? `<div class="small" style="margin-top:14px"><b>Active contracts for this product</b>${matchingOrders.map((c) => {
                 const p = c.product;
                 const req = p.minPurity != null ? `≥ ${p.minPurity}%` : p.concentration != null ? `${p.concentration.toFixed(2)} M` : p.pHRange ? `pH ${p.pHRange[0]}–${p.pHRange[1]}` : '';
-                return `<div class="mono tiny muted" style="line-height:1.6">#${c.id.slice(1)} ${esc(c.company)} · ${esc(p.name)} · ${req} · ${p.hazards.length ? p.hazards.join(' + ') : 'no hazard diamonds'}</div>`;
+                return `<div>#${c.id.slice(1)} for ${esc(c.company)}: ${[req, p.hazards.join(' and ') || 'no pictograms'].filter(Boolean).join(', ')}</div>`;
               }).join('')}</div>` : ''}
             </div>
           </div>
 
-          <div class="panel-block">
-            <div class="panel-head"><span class="panel-title">NEXT STEP</span></div>
-            <div class="panel-body">
-              <div class="small muted" style="line-height:1.6">Ship the labelled bottle from <b>Contracts</b>.</div>
-              <div class="btn-row" style="margin-top:10px"><button class="btn small primary" data-label-action="go-contracts">CONTRACTS</button><button class="btn small" data-label-action="go-inventory">INVENTORY</button><button class="btn small" data-label-action="go-bench">3D BENCH</button></div>
-            </div>
-          </div>
+          ${bottle.label ? '<button class="btn block" data-label-action="go-contracts">Ship it from Contracts</button>' : ''}
         </div>
       </div>
     </div>`;

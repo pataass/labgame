@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/catalog.js';
-import { MM, NS } from '../data/glassDims.js';
+import { JACK, MM, NS } from '../data/glassDims.js';
 import { createGlassware, updateLiquidVisual } from './glassware.js';
 import { emptyContents, cloneContents, analyzeContents } from '../sim/chemistry.js';
+import { aimClamp, clampHeight, clampPose, gripNearest, gripPoint, gripZone, looseClamp, REACH, rodFoot, STAND } from './clamping.js';
 import { clampJack, isSupport, JACK_REST, seatHeight } from './seating.js';
 import { lowestPoint, matePose, pickRoot, solveAssembly, vesselsUpright } from './rig.js';
 
@@ -93,6 +94,8 @@ export class Apparatus {
       burette: def.kind === 'burette' ? { volume: 0, ...(opts.burette || {}) } : null,
       jack: def.kind === 'jack' ? { height: JACK_REST, ...(opts.jack || {}) } : null,
       setJackHeight: built.setHeight || null,
+      clamp: def.kind === 'clamp' ? { ...looseClamp(), ...(opts.clamp || {}) } : null,
+      poseArm: built.poseArm || null,
       liquid: built.liquid || null,
       liquidSpec: built.liquidSpec || null,
       bubbles: built.bubbles || null,
@@ -114,6 +117,22 @@ export class Apparatus {
       obj.castShadow = !obj.material.transparent; // glass, print and liquids let light through
       obj.receiveShadow = false;
     });
+
+    // A rod and an arm are thin, so give the mouse something wider to grab.
+    if (def.kind === 'stand' || def.kind === 'clamp') {
+      const geo = def.kind === 'stand' ? new THREE.CylinderGeometry(0.045, 0.045, STAND.rodTop, 8) : new THREE.BoxGeometry(1, 0.09, 0.09);
+      const grab = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
+      if (def.kind === 'stand') grab.position.set(0, STAND.rodTop / 2, STAND.rodZ);
+      else node.poseArm = (arm) => {
+        built.poseArm(arm);
+        const length = Math.max(0.09, arm.reach - arm.radius) + 0.04; // stops short of the glass, so that stays easy to grab
+        grab.scale.x = length;
+        grab.position.x = length / 2 - 0.04;
+      };
+      grab.userData.nodeUid = uidValue;
+      group.add(grab);
+      if (node.clamp) this._poseArm(node);
+    }
 
     // Port highlight rings + invisible hit spheres.
     for (const p of node.ports) {
@@ -178,6 +197,7 @@ export class Apparatus {
         mantle: p.mantle,
         burette: p.burette,
         jack: p.jack,
+        clamp: p.clamp,
       });
     }
     for (const c of connections) {
@@ -190,6 +210,11 @@ export class Apparatus {
       this.connections.push({ id: c.id || genUid(), a: { ...c.a }, b: { ...c.b } });
     }
     this._rebuildAssemblies();
+    for (const n of this._clamps()) {
+      if (this.nodes.get(n.clamp.stand)?.kind !== 'stand') Object.assign(n.clamp, looseClamp());
+      const glass = this.nodes.get(n.clamp.grip);
+      if (!glass || !gripZone(glass)) n.clamp.grip = null;
+    }
     const setups = [...new Set([...this.nodes.values()].map((n) => n.assembly))];
     const jacks = setups.filter((asm) => asm.size > 1).flatMap((asm) => this._jacksUnder(asm));
     for (const asm of setups) {
@@ -198,6 +223,7 @@ export class Apparatus {
     }
     this._followWithJacks(jacks);
     for (const asm of setups) if (asm.size > 1) this._keepOnBench(this.nodes.get([...asm][0]));
+    this._refitClamps();
     this.updatePortHighlights();
     this._refreshPortHits();
   }
@@ -213,6 +239,7 @@ export class Apparatus {
         mantle: n.mantle ? { ...n.mantle } : null,
         burette: n.burette ? { ...n.burette } : null,
         jack: n.jack ? { ...n.jack } : null,
+        clamp: n.clamp ? { ...n.clamp } : null,
       })),
       connections: this.connections.map((c) => ({ id: c.id, a: { ...c.a }, b: { ...c.b } })),
     };
@@ -234,7 +261,7 @@ export class Apparatus {
 
   /** First spot on the synthesis bench where a part fits without touching anything. */
   freeSpot(node) {
-    const taken = [...this.nodes.values()].filter((n) => n !== node).map((n) => this._footprint(n));
+    const taken = [...this.nodes.values()].filter((n) => n !== node && !n.clamp?.stand).map((n) => this._footprint(n));
     const b = node.bounds;
     const gap = 0.03;
     const fits = ([x, z]) => {
@@ -256,8 +283,12 @@ export class Apparatus {
     const node = this.createNode(itemId);
     // a boiling flask goes straight into an empty mantle
     const mantle = def.role === 'boil' && [...this.nodes.values()].find((n) => n.kind === 'mantle' && !this._vesselOn(n));
+    const stand = def.kind === 'clamp' && this._standWithRoom();
     if (mantle) {
       this._seatOn(node, mantle);
+    } else if (stand) {
+      Object.assign(node.clamp, { stand: stand.uid, height: this._freeHeight(stand) });
+      this._refitClamps();
     } else {
       const [x, z] = this.freeSpot(node);
       node.group.position.set(x, -node.bounds.min.y, z);
@@ -267,8 +298,47 @@ export class Apparatus {
     this.select(node.uid);
     this.syncToState(true);
     this.game.emit('change');
-    this.game.notify(`${def.name} placed on the bench.`, 'cyan', 'BENCH');
+    this.game.notify(stand ? `${def.name} fitted to the retort stand.` : `${def.name} placed on the bench.`, 'cyan', 'BENCH');
     return node;
+  }
+
+  /** Drag an item out of the inventory list: it hangs on the cursor until the button is released. */
+  startPlaceDrag(itemId, e) {
+    if (this._drag || this.game.inventoryQty(itemId) < 1) return;
+    this._dragPlane.constant = 0;
+    this.raycaster.setFromCamera(this.lab.ndcFromEvent(e), this.lab.camera);
+    const p = this.raycaster.ray.intersectPlane(this._dragPlane, this._planeHit)?.clone() || new THREE.Vector3();
+    p.x = THREE.MathUtils.clamp(p.x, -1.2, 1.2);
+    p.z = THREE.MathUtils.clamp(p.z, -0.45, 0.5);
+    const node = this.createNode(itemId);
+    node.group.position.set(p.x, -node.bounds.min.y, p.z);
+    this.game.removeInventory(itemId, 1);
+    this.select(node.uid);
+    this.lab.controls.enabled = false;
+    this._drag = {
+      clamp: node.clamp ? { ...node.clamp } : null,
+      uid: node.uid,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: true,
+      fromInventory: true,
+      grab: p,
+      origins: new Map([[node.uid, node.group.position.clone()]]),
+    };
+    this.lab.renderer.domElement.style.cursor = 'grabbing';
+  }
+
+  /** Clamps on a stand as plain data, so they can be carried along with it. */
+  standClamps(stand) {
+    return this._clampsOn(stand).map((n) => ({ itemId: n.itemId, height: n.clamp.height, yaw: n.clamp.yaw }));
+  }
+
+  /** Put carried clamps back on a stand. */
+  fitStandClamps(stand, clamps) {
+    for (const { itemId, height, yaw } of clamps || []) {
+      this.createNode(itemId, { clamp: { ...looseClamp(), stand: stand.uid, height, yaw } });
+    }
+    this._refitClamps();
   }
 
   removeNode(uidValue, { returnToInventory = true, commit = true } = {}) {
@@ -276,6 +346,16 @@ export class Apparatus {
     if (!node) return;
     const hadLiquid = node.contents && node.contents.volume > 0.5;
     const vol = hadLiquid ? node.contents.volume : 0;
+    // A stand leaves with its clamps; whatever a clamp held is set down.
+    const clamps = node.kind === 'stand' ? this._clampsOn(node) : [];
+    const dropped = [node, ...clamps].map((n) => n.clamp?.grip).filter(Boolean);
+    for (const c of clamps) {
+      this.root.remove(c.group);
+      this.nodes.delete(c.uid);
+      if (returnToInventory) this.game.addInventory(c.itemId, 1);
+      if (this.selectedUid === c.uid) this.select(null);
+    }
+    for (const c of this._clamps()) if (c.clamp.grip === uidValue) c.clamp.grip = null;
     this.connections = this.connections.filter((c) => c.a.uid !== uidValue && c.b.uid !== uidValue);
     this.root.remove(node.group);
     this.nodes.delete(uidValue);
@@ -283,6 +363,8 @@ export class Apparatus {
     if (this.selectedUid === uidValue) this.select(null);
     this._rebuildAssemblies();
     for (const m of node.assembly) if (this.nodes.has(m)) this._dropToRest(this.nodes.get(m).assembly);
+    for (const m of dropped) if (this.nodes.has(m)) this._dropToRest(this.nodes.get(m).assembly, true);
+    this._refitClamps();
     this.updatePortHighlights();
     this._refreshPortHits();
     if (hadLiquid) this.game.notify(`${vol.toFixed(0)} mL of liquid was discarded with the glassware.`, 'amber', 'BENCH');
@@ -323,9 +405,9 @@ export class Apparatus {
     return vesselsUpright(members, solveAssembly(members, links, root, root.group));
   }
 
-  /** 2: a vessel of the assembly sits in a mantle, 1: on a lab jack, 0: neither. */
+  /** 2: a vessel of the assembly sits in a mantle, 1: on a lab jack or held by a clamp, 0: neither. */
   _supportRank(node) {
-    let rank = 0;
+    let rank = node && this._clampsHolding(node.assembly).length ? 1 : 0;
     for (const m of node ? node.assembly : []) {
       const kind = this._supportUnder(this.nodes.get(m))?.kind;
       if (kind) rank = Math.max(rank, kind === 'mantle' ? 2 : 1);
@@ -410,6 +492,7 @@ export class Apparatus {
     this._dropToRest(A.assembly);
     this._followWithJacks(jacks);
     this._keepOnBench(A);
+    this._refitClamps();
     this.updatePortHighlights();
     this._refreshPortHits();
     if (commit) {
@@ -586,8 +669,9 @@ export class Apparatus {
     const node = this._nodeHit(ndc);
     if (node) {
       this.lab.controls.enabled = false;
-      const members = this._dragMembers(node);
+      const members = node.kind === 'clamp' ? new Set([node.uid]) : this._dragMembers(node);
       this._drag = {
+        clamp: node.clamp ? { ...node.clamp } : null,
         uid: node.uid,
         startX: e.clientX,
         startY: e.clientY,
@@ -631,6 +715,10 @@ export class Apparatus {
       if (Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
     }
+    if (drag.clamp) {
+      this._dragClamp(drag, e);
+      return;
+    }
     const delta = this._dragDelta(drag, e);
     if (!delta) return;
     // clamp the assembly inside the bench top
@@ -666,8 +754,13 @@ export class Apparatus {
       this._drag = null;
       this.lab.controls.enabled = true;
       this.lab.renderer.domElement.style.cursor = '';
+      if (drag.fromInventory && e.target?.closest?.('#bench-side')) {
+        this.removeNode(drag.uid); // dropped back on the list
+        return;
+      }
       if (drag.moved) {
-        this._settleAssembly(drag.uid);
+        if (drag.clamp) this._dropClamp(drag);
+        else this._settleAssembly(drag.uid);
         this.syncToState(true);
         this.game.emit('change');
       } else {
@@ -683,8 +776,8 @@ export class Apparatus {
   }
 
   /** Everything that must travel together when `node` is dragged: its snapped
-   *  assembly, any mantle / lab jack carrying a member vessel, and anything
-   *  sitting on a carried support. */
+   *  assembly, any mantle / lab jack carrying a member vessel, anything sitting
+   *  on a carried support, and the stands and clamps that hold any of it. */
   _dragMembers(node) {
     const members = new Set(node.assembly);
     let changed = true;
@@ -693,6 +786,10 @@ export class Apparatus {
       for (const m of [...members]) {
         const n = this.nodes.get(m);
         if (!n) continue;
+        const tied = [...this._clamps().filter((c) => c.clamp.grip === m || c.clamp.stand === m).map((c) => c.uid)];
+        if (n.clamp?.stand) tied.push(n.clamp.stand);
+        if (n.clamp?.grip) tied.push(...this.nodes.get(n.clamp.grip).assembly);
+        for (const u of tied) if (!members.has(u)) { members.add(u); changed = true; }
         if (n.kind === 'vessel') {
           const s = this._supportUnder(n);
           if (s && !members.has(s.uid)) { members.add(s.uid); changed = true; }
@@ -756,19 +853,25 @@ export class Apparatus {
     return pan ? pan.y : 0;
   }
 
-  /** Set an assembly with a vessel but no support down, so its lowest point touches the surface. */
-  _dropToRest(asm) {
+  /**
+   * Set an assembly with a vessel but no support down, so its lowest point touches
+   * the surface. One held by a clamp stays up. `always` sets loose parts down too.
+   */
+  _dropToRest(asm, always = false) {
     const members = [...asm].map((u) => this.nodes.get(u)).filter(Boolean);
     const vessels = members.filter((n) => n.kind === 'vessel');
-    if (!vessels.length || vessels.some((v) => this._supportUnder(v))) return;
+    if ((!vessels.length && !always) || vessels.some((v) => this._supportUnder(v))) return;
     const at = this._rootOf(members).group.position;
     const low = Math.min(...members.map((m) => lowestPoint(m.group, m.bounds)));
-    for (const m of members) m.group.position.y += this._surfaceY(at.x, at.z) - low;
+    const lift = this._surfaceY(at.x, at.z) - low;
+    if (lift <= 0 && this._clampsHolding(asm).length) return;
+    for (const m of members) m.group.position.y += lift;
   }
 
   _settleFreed(uids) {
     for (const asm of new Set(uids.map((u) => this.nodes.get(u)?.assembly).filter(Boolean))) this._dropToRest(asm);
     this._fitJacks();
+    this._refitClamps();
   }
 
   _jacksUnder(asm) {
@@ -790,7 +893,7 @@ export class Apparatus {
     for (const s of this.nodes.values()) {
       if (s.kind !== 'jack' || this._vesselOn(s)) continue;
       const p = s.group.position;
-      const v = [...this.nodes.values()].find((n) => n.kind === 'vessel' && n.assembly.size > 1 && !this._supportUnder(n)
+      const v = [...this.nodes.values()].find((n) => n.kind === 'vessel' && (n.assembly.size > 1 || this._clampsHolding(n.assembly).length) && !this._supportUnder(n)
         && Math.hypot(n.group.position.x - p.x, n.group.position.z - p.z) < 0.26);
       if (!v) continue;
       const height = v.group.position.y - p.y;
@@ -824,8 +927,8 @@ export class Apparatus {
     const members = [...node.assembly].map((u) => this.nodes.get(u)).filter(Boolean);
     const vessels = members.filter((n) => n.kind === 'vessel');
     if (!vessels.length) {
-      if (isSupport(node.kind) || node.kind === 'decor') node.group.position.y = 0;
-    } else if (!vessels.some((v) => this._supportUnder(v))) {
+      if (isSupport(node.kind) || node.kind === 'stand') node.group.position.y = 0;
+    } else if (!vessels.some((v) => this._supportUnder(v)) && !this._clampsHolding(node.assembly).length) {
       // Seat the boiling flask (or a loose vessel) if a free support is under it.
       const main = this._rootOf(vessels);
       const support = this.freeSupportNear(main.group.position.x, main.group.position.z, main);
@@ -833,6 +936,218 @@ export class Apparatus {
       else this._dropToRest(node.assembly);
     }
     this._fitJacks();
+    this._refitClamps();
+  }
+
+  /* ---------------- retort stands and clamps ---------------- */
+
+  _clamps() {
+    return [...this.nodes.values()].filter((n) => n.clamp);
+  }
+
+  _clampsOn(stand) {
+    return this._clamps().filter((n) => n.clamp.stand === stand.uid);
+  }
+
+  _clampsHolding(asm) {
+    return this._clamps().filter((n) => n.clamp.grip && asm.has(n.clamp.grip));
+  }
+
+  /** A stand for a new clamp: the selected one first, otherwise the one with the fewest clamps. */
+  _standWithRoom() {
+    const stands = [...this.nodes.values()].filter((n) => n.kind === 'stand');
+    return stands.find((n) => n.uid === this.selectedUid) || stands.sort((a, b) => this._clampsOn(a).length - this._clampsOn(b).length)[0] || null;
+  }
+
+  _freeHeight(stand) {
+    const taken = this._clampsOn(stand).map((n) => n.clamp.height);
+    return [0.62, 1, 1.38, 1.76, 0.3].find((h) => taken.every((t) => Math.abs(t - h) > 0.12)) ?? 1.2;
+  }
+
+  /**
+   * Put every clamp back on its rod and its glass after something moved. A clamp
+   * whose glass went out of reach lets go of it.
+   */
+  _refitClamps() {
+    for (let pass = 0; pass < 4; pass++) {
+      const freed = [];
+      for (const n of this._clamps()) {
+        const c = n.clamp;
+        const stand = this.nodes.get(c.stand);
+        if (!stand) {
+          if (c.stand || c.grip) Object.assign(c, looseClamp());
+          this._poseArm(n);
+          continue;
+        }
+        const glass = this.nodes.get(c.grip);
+        if (glass) {
+          const aim = aimClamp(stand.group, gripPoint(glass, c.at));
+          if (aim) Object.assign(c, aim);
+          else {
+            c.grip = null;
+            c.reach = REACH.rest;
+            freed.push(glass);
+          }
+        }
+        this._poseArm(n);
+      }
+      if (!freed.length) return;
+      for (const glass of freed) this._dropToRest(glass.assembly, true);
+    }
+  }
+
+  _poseArm(n) {
+    const stand = this.nodes.get(n.clamp.stand);
+    if (!stand) {
+      n.poseArm({ reach: REACH.rest, radius: 0.075, axis: new THREE.Vector3(0, 1, 0) });
+      n.group.quaternion.identity();
+      return;
+    }
+    const pose = clampPose(n.clamp, stand.group, this.nodes.get(n.clamp.grip));
+    n.group.position.copy(pose.position);
+    n.group.quaternion.copy(pose.quaternion);
+    n.poseArm(pose.arm);
+  }
+
+  /**
+   * What a clamp would attach to along a ray: a rod, or glass within reach of a
+   * stand. Returns { type: 'clamp', clamp, stand, glass }, { type: 'blocked', text } or null.
+   */
+  clampTarget(raycaster, current = null, maxDistance = Infinity) {
+    const stands = [...this.nodes.values()].filter((n) => n.kind === 'stand');
+    let rod = null;
+    const onRay = new THREE.Vector3();
+    const onRod = new THREE.Vector3();
+    for (const stand of stands) {
+      const foot = rodFoot(stand.group);
+      const gap = Math.sqrt(raycaster.ray.distanceSqToSegment(foot, foot.clone().setY(foot.y + STAND.rodTop), onRay, onRod));
+      const far = onRay.distanceTo(raycaster.ray.origin);
+      if (gap < 0.16 && far <= maxDistance && (!rod || gap < rod.gap)) rod = { stand, gap, far, height: clampHeight(onRod.y - foot.y) };
+    }
+    let glass = null;
+    for (const hit of raycaster.intersectObjects(this.root.children, true)) {
+      const ud = hit.object.userData;
+      const n = this.nodes.get(ud.nodeUid);
+      if (hit.distance > maxDistance) break;
+      if (!n || ud.portRing || ud.portHit || !gripZone(n)) continue;
+      glass = { n, hit };
+      break;
+    }
+    const rodFirst = rod && (!glass || (rod.gap < 0.05 && rod.far < glass.hit.distance));
+    if (rodFirst) {
+      const yaw = current?.yaw ?? 0;
+      return { type: 'clamp', stand: rod.stand, glass: null, clamp: { stand: rod.stand.uid, height: rod.height, yaw, reach: REACH.rest, grip: null, at: 0.5 } };
+    }
+    if (!glass) return null;
+    const at = gripNearest(glass.n, glass.hit.point);
+    const point = gripPoint(glass.n, at);
+    const inReach = stands
+      .map((stand) => ({ stand, aim: aimClamp(stand.group, point) }))
+      .filter((o) => o.aim)
+      .sort((a, b) => (b.stand.uid === current?.stand) - (a.stand.uid === current?.stand) || a.aim.reach - b.aim.reach)[0];
+    if (!inReach) {
+      return { type: 'blocked', text: stands.length ? 'No retort stand is close enough. Move one next to the glassware first' : 'A clamp needs a retort stand on the bench' };
+    }
+    return { type: 'clamp', stand: inReach.stand, glass: glass.n, clamp: { stand: inReach.stand.uid, ...inReach.aim, grip: glass.n.uid, at } };
+  }
+
+  /** The clamp follows the cursor and snaps to whatever it could hold there. */
+  _dragClamp(drag, e) {
+    const n = this.nodes.get(drag.uid);
+    if (!n) return;
+    this.raycaster.setFromCamera(this.lab.ndcFromEvent(e), this.lab.camera);
+    const target = this.clampTarget(this.raycaster, drag.clamp);
+    drag.blocked = target?.type === 'blocked' ? target.text : null;
+    if (target?.type === 'clamp') {
+      Object.assign(n.clamp, target.clamp);
+      this._poseArm(n);
+    } else {
+      this._dragPlane.constant = 0;
+      const p = this.raycaster.ray.intersectPlane(this._dragPlane, this._planeHit);
+      if (!p) return;
+      Object.assign(n.clamp, looseClamp());
+      this._poseArm(n);
+      n.group.position.set(THREE.MathUtils.clamp(p.x, -1.3, 1.1), -n.bounds.min.y, THREE.MathUtils.clamp(p.z, -0.55, 0.55));
+    }
+    this.boxHelper.setFromObject((this.getSelected() || n).group);
+  }
+
+  _dropClamp(drag) {
+    const n = this.nodes.get(drag.uid);
+    if (!n) return;
+    if (drag.blocked) {
+      Object.assign(n.clamp, drag.clamp);
+      n.group.position.copy(drag.origins.get(n.uid));
+      this.game.notify(`${drag.blocked}.`, 'amber', 'CLAMP');
+    }
+    this._settleClamp(n, drag.clamp.grip);
+    this.select(n.uid);
+  }
+
+  /** After a clamp moved: set down the glass it used to hold and tell the player what it holds now. */
+  _settleClamp(n, before = null) {
+    const old = before !== n.clamp.grip && this.nodes.get(before);
+    if (old) this._dropToRest(old.assembly, true);
+    this._fitJacks();
+    this._refitClamps();
+    const glass = this.nodes.get(n.clamp.grip);
+    if (glass && glass.uid !== before) this.game.notify(`The clamp now holds ${glass.def.name}.`, 'cyan', 'CLAMP');
+  }
+
+  /** Fit a clamp node to a target found by clampTarget(). */
+  fitClamp(uidValue, target) {
+    const n = this.nodes.get(uidValue);
+    const before = n.clamp.grip;
+    Object.assign(n.clamp, target.clamp);
+    this._settleClamp(n, before);
+  }
+
+  releaseClamp(uidValue) {
+    const n = this.nodes.get(uidValue);
+    if (!n?.clamp?.grip) return;
+    const before = n.clamp.grip;
+    Object.assign(n.clamp, { grip: null, reach: REACH.rest });
+    this._settleClamp(n, before);
+  }
+
+  swingClamp(uidValue, yaw) {
+    const n = this.nodes.get(uidValue);
+    if (!n?.clamp?.stand || n.clamp.grip) return;
+    n.clamp.yaw = yaw;
+    this._poseArm(n);
+  }
+
+  /** Slide a clamp along its rod. Glass it holds goes with it, as far as the bench, a mantle or its other clamps allow. */
+  slideClamp(uidValue, height) {
+    const n = this.nodes.get(uidValue);
+    if (!n?.clamp?.stand) return;
+    const glass = this.nodes.get(n.clamp.grip);
+    if (!glass) {
+      n.clamp.height = clampHeight(height);
+      this._poseArm(n);
+      return;
+    }
+    const members = [...glass.assembly].map((u) => this.nodes.get(u));
+    let down = -Infinity;
+    let up = Infinity;
+    for (const c of this._clampsHolding(glass.assembly)) {
+      down = Math.max(down, STAND.low - c.clamp.height);
+      up = Math.min(up, STAND.high - c.clamp.height);
+    }
+    for (const m of members) {
+      const p = m.group.position;
+      down = Math.max(down, this._surfaceY(p.x, p.z) - lowestPoint(m.group, m.bounds));
+      if (m.kind !== 'vessel') continue;
+      for (const s of this.nodes.values()) {
+        const q = s.group.position;
+        if (!isSupport(s.kind) || Math.hypot(p.x - q.x, p.z - q.z) > 0.06) continue;
+        down = Math.max(down, (s.kind === 'jack' ? q.y + JACK.min * MM : this._seatY(m, s)) - p.y);
+      }
+    }
+    const delta = Math.min(Math.max(0, up), Math.max(Math.min(0, down), height - n.clamp.height));
+    for (const m of members) m.group.position.y += delta;
+    this._fitJacks();
+    this._refitClamps();
   }
 
   /* ---------------- helpers for UI ---------------- */

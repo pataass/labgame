@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARM_SLOPE_DEG, baseId, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
 import { analyzeContents } from '../sim/chemistry.js';
 import { brandPlate, loadLogoInk } from './brandLogos.js';
+import { REACH, STAND } from './clamping.js';
 import { JACK_REST } from './seating.js';
 
 const ARM = THREE.MathUtils.degToRad(ARM_SLOPE_DEG);
@@ -1006,18 +1007,47 @@ function buildBurette(def) {
 function buildRetortStand(def) {
   const group = new THREE.Group();
   group.add(box(0.52, 0.04, 0.34, MATERIALS.darkMetal, 0, 0.02, 0));
-  group.add(tubeBetween(new THREE.Vector3(-0.18, 0.04, -0.06), new THREE.Vector3(-0.18, 1.32, -0.06), 0.02, MATERIALS.metal, 16));
-  for (const [y, len] of [[0.62, 0.34], [0.96, 0.28]]) {
-    group.add(tubeBetween(new THREE.Vector3(-0.18, y, -0.06), new THREE.Vector3(-0.18 + len, y, -0.06), 0.012, MATERIALS.metal, 10));
-    group.add(box(0.06, 0.07, 0.06, MATERIALS.black, -0.18, y, -0.06));
-    const jaw = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 8, 18, Math.PI * 1.45), MATERIALS.metal);
-    jaw.position.set(-0.18 + len + 0.03, y, -0.06);
-    jaw.rotation.x = Math.PI / 2;
-    jaw.rotation.z = Math.PI * 0.25;
-    group.add(jaw);
-  }
-  nameplate(group, def.brand, 'RETORT STAND', '60 CM ROD', 0.18, 0.12, 0.0415, 0.06).rotation.x = -Math.PI / 2;
+  group.add(tubeBetween(new THREE.Vector3(0, 0.04, STAND.rodZ), new THREE.Vector3(0, STAND.rodTop, STAND.rodZ), 0.02, MATERIALS.metal, 16));
+  nameplate(group, def.brand, 'RETORT STAND', '60 CM ROD', 0.18, 0, 0.0415, 0.07).rotation.x = -Math.PI / 2;
   return { group, ports: [] };
+}
+
+/** Clamp: the boss head at the origin sits on the rod, the arm runs along +X to the jaw. */
+function buildClamp() {
+  const group = new THREE.Group();
+  group.add(box(0.07, 0.08, 0.075, MATERIALS.black));
+  const screw = (x, z, turned) => {
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 12), MATERIALS.brass);
+    if (turned) s.rotation.x = Math.PI / 2;
+    s.position.set(x, turned ? 0 : 0.055, z);
+    group.add(s);
+  };
+  screw(0, 0.055, true);
+  screw(0.024, 0, false);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 12), MATERIALS.metal);
+  arm.rotation.z = Math.PI / 2;
+  const jaw = new THREE.Group();
+  const steel = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.metal);
+  const pad = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.rubber);
+  jaw.add(steel, pad);
+  group.add(arm, jaw);
+  // an open ring around the glass, with the gap facing away from the arm
+  const ring = (r, tube) => cached(`jaw:${r.toFixed(4)}:${tube}`, () => {
+    const arc = Math.PI * 1.55;
+    return new THREE.TorusGeometry(r, tube, 8, 32, arc).rotateZ(Math.PI - arc / 2).rotateX(Math.PI / 2);
+  });
+  const up = new THREE.Vector3(0, 1, 0);
+  const poseArm = ({ reach, radius, axis }) => {
+    steel.geometry = ring(radius + 0.018, 0.011);
+    pad.geometry = ring(radius + 0.006, 0.007);
+    jaw.position.x = reach;
+    jaw.quaternion.setFromUnitVectors(up, axis);
+    const length = Math.max(0.02, reach - radius - 0.018);
+    arm.scale.y = length;
+    arm.position.x = length / 2;
+  };
+  poseArm({ reach: REACH.rest, radius: 0.075, axis: up });
+  return { group, ports: [], poseArm };
 }
 
 /** Scissor lab jack; setHeight moves the platform. */
@@ -1083,6 +1113,7 @@ const BUILDERS = {
   mantle: buildMantle,
   burette: buildBurette,
   retortStand: buildRetortStand,
+  clamp: buildClamp,
   labJack: buildLabJack,
 };
 

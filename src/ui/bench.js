@@ -1,5 +1,7 @@
-import { emptyVessel, analyzeContents } from '../sim/chemistry.js';
+import { emptyVessel, analyzeContents, solutionColor } from '../sim/chemistry.js';
 import { ITEMS } from '../data/catalog.js';
+import { MM } from '../data/glassDims.js';
+import { STAND } from '../scene/clamping.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,31 +11,40 @@ const f2 = (n) => Number(n || 0).toFixed(2);
 const f3 = (n) => Number(n || 0).toFixed(3);
 const f0 = (n) => Number(n || 0).toFixed(0);
 
-function productLabel(node) {
-  const a = node.analysis || analyzeContents(node.contents);
-  if (!a) return { name: 'Empty', detail: '' };
-  if (a.productKey === 'ethanol') return { name: 'Ethanol / water', detail: `${f1(a.purity)}% v/v` };
-  if (a.productKey === 'cuso4') return { name: 'Copper(II) sulfate', detail: `${f3(a.cuso4Conc)} M` };
-  if (a.productKey === 'hcl') return { name: 'Hydrochloric acid', detail: `${f3(a.hclConc)} M` };
-  if (a.productKey === 'naoh') return { name: 'Sodium hydroxide', detail: `${f3(a.naohConc)} M` };
-  if (a.productKey === 'nacl') return { name: 'Sodium chloride (aq)', detail: 'pH ' + f2(a.pH) };
-  if (a.productKey === 'water') return { name: 'Distilled water', detail: 'pH 7.00' };
-  return { name: 'Empty', detail: '' };
+const PRODUCT_NAMES = {
+  ethanol: 'Ethanol and water', cuso4: 'Copper(II) sulfate', hcl: 'Hydrochloric acid',
+  naoh: 'Sodium hydroxide', nacl: 'Sodium chloride solution', water: 'Distilled water',
+};
+
+const shortTitle = (node) => node.def.name.split(',')[0];
+const cm = (units) => Math.round(units / MM / 10);
+
+/** The fourth reading of a vessel: what matters depends on what is in it. */
+function strength(a) {
+  if (a.productKey === 'ethanol') return ['Purity', f1(a.purity), '% v/v'];
+  if (a.productKey === 'cuso4') return ['Concentration', f3(a.cuso4Conc), 'M'];
+  if (a.productKey === 'hcl') return ['Concentration', f3(a.hclConc), 'M'];
+  if (a.productKey === 'naoh') return ['Concentration', f3(a.naohConc), 'M'];
+  return ['Salt', f1(a.salt * 1000), 'mmol'];
 }
 
-function kindTag(node) {
-  switch (node.kind) {
-    case 'vessel': return node.def.role === 'receiver' ? 'RECEIVER' : 'VESSEL';
-    case 'stillHead': return 'STILL HEAD';
-    case 'condenser': return 'CONDENSER';
-    case 'adapter': return 'ADAPTER';
-    case 'column': return 'COLUMN';
-    case 'mantle': return 'HEATER';
-    case 'burette': return 'TITRANT';
-    case 'stopper': return 'STOPPER';
-    default: return node.kind.toUpperCase();
+const reading = (label, ref, value, unit = '', cls = '') =>
+  `<div class="reading ${cls}"><dt>${label}</dt><dd data-ref="${ref}">${value}${unit && `<small>${unit}</small>`}</dd></div>`;
+
+/** A graduated tube filled to `volume`. */
+function tubeHTML(capacity, volume, color) {
+  const marks = [];
+  for (let i = 1; i <= 25; i++) {
+    const major = i % 5 === 0;
+    marks.push(`<div class="tube-mark ${major ? '' : 'minor'}" style="bottom:${tubeLevel(i / 25)}%">${major ? `<span>${f0((capacity * i) / 25)}</span>` : ''}</div>`);
   }
+  return `<div class="tube" aria-hidden="true"><div class="tube-glass"><i class="tube-liquid" data-ref="fill" style="height:${tubeLevel(volume / capacity)}%;background:${color}"></i></div>${marks.join('')}</div>`;
 }
+/** Height in the tube, in percent; the space above the top mark stays free. */
+const tubeLevel = (part) => Math.min(1, Math.max(0, part)) * 92;
+
+const headHTML = (node) => `<h2 class="sel-title">${esc(node.def.name)}</h2>
+  <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? `, ${esc(node.def.brand)}` : ''}</div>`;
 
 export class BenchPanel {
   constructor(ctx) {
@@ -43,8 +54,10 @@ export class BenchPanel {
     this.hudDot = document.querySelector('#bench-hud .dot');
     this.refs = {};
     this.signature = '';
-    this.tutSignature = '';
-    this._tutTimer = 0;
+    this.guide = document.getElementById('lab-guide');
+    this.guideOpen = false;
+    this.guideKey = '';
+    this._guideTimer = 999;
     this._compKey = '';
     this._bind();
     this.refresh(true);
@@ -91,11 +104,33 @@ export class BenchPanel {
         } else {
           sim.titrate(sel, vessel, Number(btn.dataset.ml));
         }
-      } else if (action === 'tutorial-toggle') {
-        game.state.tutorialDismissed = !game.state.tutorialDismissed;
-        game.save();
+      } else if (action === 'release' && sel) {
+        apparatus.releaseClamp(sel.uid);
+        apparatus.syncToState(true);
+        game.commit();
         this.refresh(true);
       }
+    });
+
+    this.guide.addEventListener('click', () => {
+      this.guideOpen = !this.guideOpen;
+      this._renderGuide();
+      this.guide.querySelector('button')?.focus();
+    });
+
+    // Items can also be dragged from the list straight into the lab.
+    let from = null;
+    this.el.addEventListener('pointerdown', (e) => {
+      const btn = e.button === 0 && e.target.closest('[data-action="place"]');
+      from = btn ? btn.dataset.item : null;
+      if (btn) e.preventDefault(); // no text selection while dragging
+    });
+    window.addEventListener('pointerup', () => (from = null));
+    window.addEventListener('pointermove', (e) => {
+      if (!from || e.clientX >= this.el.getBoundingClientRect().left) return;
+      const item = from;
+      from = null;
+      this.ctx.apparatus.startPlaceDrag(item, e);
     });
 
     this.el.addEventListener('input', (e) => {
@@ -106,12 +141,18 @@ export class BenchPanel {
         sel.mantle.power = Number(el.value) / 100;
         const lab = this.el.querySelector('[data-ref="power-label"]');
         if (lab) lab.textContent = `${Math.round(sel.mantle.power * 100)}%`;
+      } else if (el.dataset.ref === 'clamp-height' || el.dataset.ref === 'clamp-swing') {
+        const { apparatus } = this.ctx;
+        const sel = apparatus.getSelected();
+        if (!sel?.clamp) return;
+        if (el.dataset.ref === 'clamp-swing') apparatus.swingClamp(sel.uid, (Number(el.value) * Math.PI) / 180);
+        else apparatus.slideClamp(sel.uid, Number(el.value));
       }
     });
 
     this.el.addEventListener('change', (e) => {
       const el = e.target;
-      if (el.dataset.ref === 'power') {
+      if (['power', 'clamp-height', 'clamp-swing'].includes(el.dataset.ref)) {
         this.ctx.apparatus.syncToState(true);
         this.ctx.game.emit('change');
       }
@@ -138,10 +179,10 @@ export class BenchPanel {
   _signature() {
     const { apparatus, game } = this.ctx;
     const sel = apparatus.getSelected();
-    const nodes = [...apparatus.nodes.values()].map((n) => n.uid + (n.mantle?.on ? '1' : '0')).join(',');
+    const nodes = [...apparatus.nodes.values()].map((n) => n.uid + (n.mantle?.on ? '1' : '0') + (n.clamp ? `${n.clamp.stand}${n.clamp.grip}` : '')).join(',');
     const conns = apparatus.connections.map((c) => c.id).join(',');
     const invAll = game.state.inventory.map((e) => e.itemId + ':' + e.qty).join(',');
-    return [sel?.uid || '-', nodes, conns, invAll, game.state.tutorialDismissed ? '1' : '0'].join('|');
+    return [sel?.uid || '-', nodes, conns, invAll].join('|');
   }
 
   refresh(force = false) {
@@ -155,190 +196,154 @@ export class BenchPanel {
   _render() {
     const { apparatus, game } = this.ctx;
     const sel = apparatus.getSelected();
+    const nodes = [...apparatus.nodes.values()];
+    const stock = game.state.inventory.filter((e) => ['glassware', 'hardware'].includes(ITEMS[e.itemId]?.category) && e.qty > 0);
+    const byKind = { vessel: '_vesselHTML', mantle: '_mantleHTML', burette: '_buretteHTML', clamp: '_clampHTML' };
     const html = [];
 
-    // --- Apparatus list ---
-    const nodes = [...apparatus.nodes.values()];
-    html.push(`<div class="panel-block">
-      <div class="panel-head"><span class="panel-title">APPARATUS ON BENCH</span><span class="mono tiny dim">${nodes.length} pcs</span></div>
-      <div class="panel-body tight">
-        ${nodes.length ? `<div class="col" style="gap:4px">${nodes.map((n) => {
-          const active = sel && sel.uid === n.uid;
-          const a = n.analysis;
-          const status = n.kind === 'vessel' ? (a && a.volume > 0.3 ? `${f0(a.volume)} mL · ${f1(a.temp)}°C` : 'empty') : n.kind === 'mantle' ? (n.mantle?.on ? 'ON' : 'off') : n.kind === 'burette' ? `${f1(n.burette?.volume || 0)} mL` : '';
-          return `<button class="btn small block" data-action="select" data-uid="${esc(n.uid)}" style="justify-content:space-between;${active ? 'border-color:var(--amber);background:var(--amber-soft);color:var(--amber)' : ''}">
-            <span style="overflow:hidden;text-overflow:ellipsis">${esc(n.def.name)}${n.def.brand ? ` · ${esc(n.def.brand)}` : ''}</span><span class="tiny dim">${esc(status)}</span>
-          </button>`;
-        }).join('')}</div>` : `<div class="empty-note">The bench is empty.</div>`}
-      </div>
-    </div>`);
+    html.push(`<section class="bench-part">${sel
+      ? this[byKind[sel.kind] || '_partHTML'](sel)
+      : `<h2 class="sel-title">Nothing selected</h2>
+        <p class="sel-note">Click a piece to select it. Its free joints light up. Click a lit joint on another piece to connect the two.</p>`}</section>`);
 
-    // --- Quick place from inventory ---
-    const placeable = game.state.inventory.filter((e) => {
-      const def = ITEMS[e.itemId];
-      return def && ['glassware', 'hardware'].includes(def.category) && e.qty > 0;
-    });
-    if (placeable.length) {
-      html.push(`<div class="panel-block">
-        <div class="panel-head"><span class="panel-title">PLACE FROM INVENTORY</span></div>
-        <div class="panel-body tight"><div class="btn-row">${placeable.map((e) => {
+    if (stock.length) {
+      html.push(`<section class="bench-part"><h2>In stock</h2>
+        <p class="sel-note" style="margin-top:2px">Drag a piece onto the bench, or click to place it.</p>
+        <div class="list" style="margin-top:8px">${stock.map((e) => {
           const def = ITEMS[e.itemId];
-          return `<button class="btn small" data-action="place" data-item="${esc(e.itemId)}" title="${esc(def.nameCs)}">+ ${esc(def.name)}${def.brand ? ` · ${esc(def.brand)}` : ''} ×${e.qty}</button>`;
-        }).join('')}</div></div>
-      </div>`);
+          return `<button class="list-row" data-action="place" data-item="${esc(e.itemId)}"><span>${esc(def.name)}${def.brand ? `, ${esc(def.brand)}` : ''}</span><span class="aside">×${e.qty}</span></button>`;
+        }).join('')}</div></section>`);
     }
 
-    // --- Selection detail ---
-    if (!sel) {
-      html.push(`<div class="panel-block"><div class="panel-head"><span class="panel-title">SELECTION</span></div>
-        <div class="panel-body"><div class="small muted" style="line-height:1.6">Click a piece of glassware to select it. Its free NS joints light up <span class="amber">amber</span>; compatible ports on other pieces light up <span class="cyan">cyan</span>. Click a cyan port to snap the joint.</div></div></div>`);
-    } else if (sel.kind === 'vessel') {
-      html.push(this._vesselHTML(sel));
-    } else if (sel.kind === 'mantle') {
-      html.push(this._mantleHTML(sel));
-    } else if (sel.kind === 'burette') {
-      html.push(this._buretteHTML(sel));
-    } else {
-      html.push(this._partHTML(sel));
-    }
+    html.push(`<section class="bench-part"><h2>On the bench</h2>${nodes.length
+      ? `<div class="list">${nodes.map((n) => `<button class="list-row" data-action="select" data-uid="${esc(n.uid)}" aria-pressed="${sel?.uid === n.uid}"><span>${esc(n.def.name)}${n.def.brand ? `, ${esc(n.def.brand)}` : ''}</span><span class="aside" data-status="${esc(n.uid)}">${esc(this._statusOf(n))}</span></button>`).join('')}</div>`
+      : '<p class="sel-note">The bench is empty.</p>'}</section>`);
 
-    // --- Connections ---
     if (apparatus.connections.length) {
-      html.push(`<div class="panel-block">
-        <div class="panel-head"><span class="panel-title">SNAPPED JOINTS</span><span class="mono tiny dim">${apparatus.connections.length}</span></div>
-        <div class="panel-body tight"><div class="col" style="gap:5px">${apparatus.connections.map((c) => {
-          const A = apparatus.nodes.get(c.a.uid);
-          const B = apparatus.nodes.get(c.b.uid);
-          const pa = A?.ports.find((p) => p.id === c.a.port);
-          return `<div class="row" style="gap:6px">
-            <span class="mono tiny muted" style="flex:1;line-height:1.35">${esc(A?.def.name || '?')} <span class="cyan">${esc(pa?.size || '')}</span> ↔ ${esc(B?.def.name || '?')}</span>
-            <button class="btn tiny danger" data-action="disconnect" data-conn="${esc(c.id)}">UNSNAP</button>
-          </div>`;
-        }).join('')}</div></div>
-      </div>`);
+      html.push(`<section class="bench-part"><h2>Joints</h2><div class="list">${apparatus.connections.map((c) => {
+        const A = apparatus.nodes.get(c.a.uid);
+        const B = apparatus.nodes.get(c.b.uid);
+        const size = A?.ports.find((p) => p.id === c.a.port)?.size || '';
+        return `<div class="list-row"><span>${esc(A ? shortTitle(A) : '?')} to ${esc(B ? shortTitle(B) : '?')}<br/><span class="muted">${esc(size)}</span></span>
+          <button class="btn small" data-action="disconnect" data-conn="${esc(c.id)}">Detach</button></div>`;
+      }).join('')}</div></section>`);
     }
-
-    // --- Tutorial ---
-    html.push(`<div class="tutorial" id="tutorial-block"></div>`);
 
     this.el.innerHTML = html.join('');
     this._cacheRefs();
-    this._tutTimer = 999; // force tutorial render on next update
-    this.tutSignature = '';
+  }
+
+  _statusOf(n) {
+    if (n.kind === 'vessel') return n.analysis?.volume > 0.3 ? `${f0(n.analysis.volume)} mL, ${f0(n.analysis.temp)} °C` : 'empty';
+    if (n.kind === 'mantle') return n.mantle?.on ? 'on' : 'off';
+    if (n.kind === 'burette') return `${f1(n.burette?.volume)} mL`;
+    if (n.kind === 'clamp') {
+      const glass = this.ctx.apparatus.nodes.get(n.clamp.grip);
+      return glass ? `holds ${shortTitle(glass).toLowerCase()}` : n.clamp.stand ? 'free' : 'loose';
+    }
+    return '';
   }
 
   _vesselHTML(node) {
     const a = node.analysis || analyzeContents(node.contents);
-    const p = productLabel(node);
-    const fourthLabel = a.productKey === 'ethanol' ? 'PURITY' : ['hcl', 'cuso4', 'naoh'].includes(a.productKey) ? 'CONC.' : 'SALT';
-    const fourthValue = a.productKey === 'ethanol' ? `${f1(a.purity)}<small>% v/v</small>` : a.productKey === 'cuso4' ? `${f3(a.cuso4Conc)}<small>M</small>` : a.productKey === 'hcl' ? `${f3(a.hclConc)}<small>M</small>` : a.productKey === 'naoh' ? `${f3(a.naohConc)}<small>M</small>` : `${f1(a.salt * 1000)}<small>mmol</small>`;
-    return `<div class="panel-block">
-      <div class="panel-head"><span class="panel-title">SELECTED VESSEL</span><span class="sel-tag ${node.def.role === 'receiver' ? '' : 'amber'}">${esc(kindTag(node))}</span></div>
-      <div class="panel-body">
-        <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
-        <div class="row" style="margin-top:9px;gap:5px;flex-wrap:wrap">
-          ${node.def.joints?.length ? node.def.joints.map((j) => `<span class="spec joint">${esc(j)}</span>`).join('') : '<span class="spec">open vessel</span>'}
-          <span class="spec">cap. ${node.capacity} mL</span>
-        </div>
-        <div class="readout-grid" style="margin-top:11px">
-          <div class="readout"><div class="rl">TEMPERATURE</div><div class="rv amber" data-ref="temp">${f1(a.temp)}<small>°C</small></div></div>
-          <div class="readout"><div class="rl">VOLUME</div><div class="rv" data-ref="volume">${f1(a.volume)}<small>mL</small></div></div>
-          <div class="readout"><div class="rl">pH</div><div class="rv cyan" data-ref="ph">${f2(a.pH)}</div></div>
-          <div class="readout"><div class="rl">${fourthLabel}</div><div class="rv" data-ref="fourth">${fourthValue}</div></div>
-        </div>
-        <div class="meter"><i data-ref="fill" style="width:${Math.min(100, (a.volume / node.capacity) * 100)}%"></i></div>
-        <div class="row" style="justify-content:space-between;margin-top:6px">
-          <span class="mono tiny dim" data-ref="product">${esc(p.name)} ${p.detail ? '· ' + esc(p.detail) : ''}</span>
-          <span class="mono tiny" data-ref="pressure" style="color:var(--red)"></span>
-        </div>
-        <div style="margin-top:10px" data-ref="composition"></div>
-        <div class="btn-row" style="margin-top:11px">
-          <button class="btn small danger" data-action="empty" data-ref="empty-btn">EMPTY TO WASTE</button>
-          <button class="btn small" data-action="remove">REMOVE TO INVENTORY</button>
-        </div>
-        <div class="mono tiny dim" style="margin-top:9px;line-height:1.5" data-ref="vessel-hint"></div>
+    const [label, value, unit] = strength(a);
+    return `${headHTML(node)}
+      <div class="vessel-view">
+        ${tubeHTML(node.capacity, a.volume, solutionColor(node.contents, a.pH))}
+        <dl class="readings">
+          ${reading('Volume', 'volume', f1(a.volume), 'mL', 'lead')}
+          ${reading('Temperature', 'temp', f1(a.temp), '°C')}
+          ${reading('pH', 'ph', f2(a.pH))}
+          <div class="reading"><dt data-ref="fourth-label">${label}</dt><dd data-ref="fourth">${value}<small>${unit}</small></dd></div>
+        </dl>
       </div>
-    </div>`;
+      <div data-ref="composition"></div>
+      <p class="sel-note" data-ref="vessel-hint"></p>
+      <div class="btn-row">
+        <button class="btn" data-action="remove">Put away</button>
+        <button class="btn danger" data-action="empty" data-ref="empty-btn">Empty to waste</button>
+      </div>`;
   }
 
   _mantleHTML(node) {
     const v = this.ctx.apparatus.vesselOnMantle(node);
     const power = Math.round((node.mantle?.power ?? 0.7) * 100);
-    return `<div class="panel-block">
-      <div class="panel-head"><span class="panel-title">HEATING MANTLE</span><span class="sel-tag ${node.mantle?.on ? 'amber' : ''}" data-ref="heater-state">${node.mantle?.on ? 'ON' : 'OFF'}</span></div>
-      <div class="panel-body">
-        <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
-        <div class="readout-grid" style="margin-top:11px">
-          <div class="readout"><div class="rl">POWER</div><div class="rv amber" data-ref="power-label">${power}<small>%</small></div></div>
-          <div class="readout"><div class="rl">VESSEL IN NEST</div><div class="rv" style="font-size:12px;line-height:1.35" data-ref="mantle-vessel">${v ? esc(v.def.name.split(',')[0]) : '—'}</div></div>
-        </div>
-        <div style="margin-top:12px">
-          <label class="field">POWER DIAL <span class="dim">(target ≈ ${Math.round(22 + 150 * (node.mantle?.power ?? 0.7))} °C)</span></label>
-          <input type="range" min="0" max="100" step="5" value="${power}" data-ref="power" style="margin-top:8px" />
-        </div>
-        <div class="btn-row" style="margin-top:12px">
-          <button class="btn ${node.mantle?.on ? 'danger' : 'primary'} small" data-action="heater-toggle" data-ref="heater-btn">${node.mantle?.on ? 'HEATER OFF' : 'HEATER ON'}</button>
-          <button class="btn small" data-action="remove">REMOVE</button>
-        </div>
-        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Heats whatever flask sits in the nest. 75% boils water; lower power is safer for ethanol. Never heat a stoppered flask.</div>
-      </div>
-    </div>`;
+    return `${headHTML(node)}
+      <dl class="readings pair">
+        ${reading('Power', 'power-label', power, '%', 'lead')}
+        <div class="reading"><dt>Flask in the nest</dt><dd class="name" data-ref="mantle-vessel">${v ? esc(shortTitle(v)) : 'none'}</dd></div>
+      </dl>
+      <input type="range" min="0" max="100" step="5" value="${power}" data-ref="power" aria-label="Heating power" />
+      <p class="sel-note">Settles near <span data-ref="target">${f0(22 + 1.5 * power)}</span> °C. 75% boils water, and ethanol needs less. Never heat a stoppered flask.</p>
+      <div class="btn-row">
+        <button class="btn ${node.mantle?.on ? '' : 'primary'}" data-action="heater-toggle" data-ref="heater-btn">${node.mantle?.on ? 'Turn heater off' : 'Turn heater on'}</button>
+        <button class="btn" data-action="remove">Put away</button>
+      </div>`;
   }
 
   _buretteHTML(node) {
     const v = this._vesselNearBurette(node);
     const vol = node.burette?.volume || 0;
-    return `<div class="panel-block">
-      <div class="panel-head"><span class="panel-title">BURETTE · TITRATION</span><span class="sel-tag">0.1 mL</span></div>
-      <div class="panel-body">
-        <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
-        <div class="readout-grid" style="margin-top:11px">
-          <div class="readout"><div class="rl">TITRANT (1.0 M NaOH)</div><div class="rv cyan" data-ref="burette-vol">${f1(vol)}<small>mL</small></div></div>
-          <div class="readout"><div class="rl">VESSEL IN REACH</div><div class="rv" style="font-size:12px;line-height:1.35" data-ref="burette-vessel">${v ? esc(v.def.name.split(',')[0]) : '—'}</div></div>
-        </div>
-        <div class="btn-row" style="margin-top:11px">
-          <button class="btn cyan small" data-action="titrate" data-ml="0.5" data-ref="titrate-btn">+0.5 mL</button>
-          <button class="btn cyan small" data-action="titrate" data-ml="1" data-ref="titrate-btn">+1.0 mL</button>
-          <button class="btn cyan small" data-action="titrate" data-ml="2" data-ref="titrate-btn">+2.0 mL</button>
-        </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button class="btn small" data-action="burette-fill" data-ref="fill-btn">FILL FROM NaOH STOCK (50 mL)</button>
-          <button class="btn small" data-action="remove">REMOVE</button>
-        </div>
-        <div class="mono tiny dim" style="margin-top:10px;line-height:1.55">Each 1.0 mL delivers 0.001 mol NaOH. Stand the burette next to a beaker or flask to titrate into it. With phenolphthalein in the vessel, the endpoint turns pink.</div>
+    const add = (ml) => `<button class="btn" data-action="titrate" data-ml="${ml}" data-ref="titrate-btn">Add ${f1(ml)} mL</button>`;
+    return `${headHTML(node)}
+      <div class="vessel-view">
+        ${tubeHTML(50, vol, '#cfe9ff')}
+        <dl class="readings">
+          ${reading('1.0 M NaOH', 'burette-vol', f1(vol), 'mL', 'lead')}
+          <div class="reading"><dt>Vessel in reach</dt><dd class="name" data-ref="burette-vessel">${v ? esc(shortTitle(v)) : 'none'}</dd></div>
+        </dl>
       </div>
-    </div>`;
+      <div class="btn-row">${add(0.5)}${add(1)}${add(2)}</div>
+      <p class="sel-note">1.0 mL delivers 0.001 mol NaOH. Phenolphthalein in the vessel turns pink at the endpoint.</p>
+      <div class="btn-row">
+        <button class="btn primary" data-action="burette-fill" data-ref="fill-btn">Fill with 50 mL NaOH</button>
+        <button class="btn" data-action="remove">Put away</button>
+      </div>`;
+  }
+
+  _clampHTML(node) {
+    const { apparatus } = this.ctx;
+    const c = node.clamp;
+    const glass = apparatus.nodes.get(c.grip);
+    if (!c.stand) {
+      return `${headHTML(node)}
+        <p class="sel-note">Drag it onto the rod of a retort stand, or onto a flask neck, condenser or column next to one.</p>
+        <div class="btn-row"><button class="btn" data-action="remove">Put away</button></div>`;
+    }
+    const swing = Math.round((c.yaw * 180) / Math.PI);
+    return `${headHTML(node)}
+      <dl class="readings pair">
+        ${reading('Height on the rod', 'clamp-cm', cm(c.height), 'cm', 'lead')}
+        <div class="reading"><dt>Holds</dt><dd class="name">${glass ? esc(shortTitle(glass)) : 'nothing'}</dd></div>
+      </dl>
+      <input type="range" min="${STAND.low}" max="${STAND.high}" step="0.01" value="${c.height}" data-ref="clamp-height" aria-label="Height on the rod" />
+      ${glass ? '' : `<label class="field" style="margin-top:14px">Swing the arm<input type="range" min="-180" max="180" step="5" value="${swing}" data-ref="clamp-swing" /></label>`}
+      <p class="sel-note">${glass ? 'The glassware moves up and down with the clamp.' : 'Drag the clamp onto a flask neck, condenser or column to hold it.'}</p>
+      <div class="btn-row">
+        ${glass ? '<button class="btn primary" data-action="release">Let go</button>' : ''}
+        <button class="btn" data-action="remove">Put away</button>
+      </div>`;
   }
 
   _partHTML(node) {
-    const joints = node.def.joints?.length ? node.def.joints.map((j) => `<span class="spec joint">${esc(j)}</span>`).join('') : '<span class="spec">no joints</span>';
-    return `<div class="panel-block">
-      <div class="panel-head"><span class="panel-title">SELECTED PART</span><span class="sel-tag">${esc(kindTag(node))}</span></div>
-      <div class="panel-body">
-        <div class="sel-title">${esc(node.def.name)}</div>
-        <div class="sel-cs">${esc(node.def.nameCs)}${node.def.brand ? ` · ${esc(node.def.brand)}` : ''}</div>
-        <div class="row" style="margin-top:9px;gap:5px;flex-wrap:wrap">${joints}</div>
-        <div class="small muted" style="margin-top:10px;line-height:1.55">${esc(node.def.desc)}</div>
-        <div class="btn-row" style="margin-top:12px">
-          <button class="btn small danger" data-action="remove">REMOVE TO INVENTORY</button>
-          ${node.ports.length ? '<button class="btn small" data-action="disconnect-all">UNSNAP ALL JOINTS</button>' : ''}
-        </div>
-      </div>
-    </div>`;
+    return `${headHTML(node)}
+      ${node.def.joints?.length ? `<div class="item-specs" style="margin-top:12px">${node.def.joints.map((j) => `<span class="spec joint">${esc(j.replace(' · ', ' '))}</span>`).join('')}</div>` : ''}
+      <p class="sel-note">${esc(node.def.desc)}</p>
+      <div class="btn-row">
+        <button class="btn" data-action="remove">Put away</button>
+        ${this.ctx.apparatus.connections.some((c) => c.a.uid === node.uid || c.b.uid === node.uid) ? '<button class="btn" data-action="disconnect-all">Detach all joints</button>' : ''}
+      </div>`;
   }
 
   _cacheRefs() {
     const q = (name) => this.el.querySelector(`[data-ref="${name}"]`);
     this.refs = {
-      temp: q('temp'), volume: q('volume'), ph: q('ph'), fourth: q('fourth'), fill: q('fill'),
-      product: q('product'), pressure: q('pressure'), composition: q('composition'), vesselHint: q('vessel-hint'),
-      emptyBtn: q('empty-btn'), powerLabel: q('power-label'), power: q('power'), heaterState: q('heater-state'),
-      heaterBtn: q('heater-btn'), mantleVessel: q('mantle-vessel'), buretteVol: q('burette-vol'),
-      buretteVessel: q('burette-vessel'), titrateBtns: [...this.el.querySelectorAll('[data-ref="titrate-btn"]')],
-      fillBtn: q('fill-btn'), tutorial: document.getElementById('tutorial-block'),
+      temp: q('temp'), volume: q('volume'), ph: q('ph'), fourth: q('fourth'), fourthLabel: q('fourth-label'), fill: q('fill'),
+      composition: q('composition'), vesselHint: q('vessel-hint'), emptyBtn: q('empty-btn'),
+      powerLabel: q('power-label'), target: q('target'), heaterBtn: q('heater-btn'), mantleVessel: q('mantle-vessel'),
+      buretteVol: q('burette-vol'), buretteVessel: q('burette-vessel'), fillBtn: q('fill-btn'),
+      titrateBtns: [...this.el.querySelectorAll('[data-ref="titrate-btn"]')],
+      clampCm: q('clamp-cm'), clampHeight: q('clamp-height'),
     };
   }
 
@@ -352,17 +357,11 @@ export class BenchPanel {
       r.temp.innerHTML = `${f1(a.temp)}<small>°C</small>`;
       r.volume.innerHTML = `${f1(a.volume)}<small>mL</small>`;
       r.ph.textContent = f2(a.pH);
-      r.ph.className = 'rv ' + (a.pH < 4 ? 'red' : a.pH > 10 ? 'amber' : 'cyan');
-      if (a.productKey === 'ethanol') r.fourth.innerHTML = `${f1(a.purity)}<small>% v/v</small>`;
-      else if (a.productKey === 'cuso4') r.fourth.innerHTML = `${f3(a.cuso4Conc)}<small>M</small>`;
-      else if (a.productKey === 'hcl') r.fourth.innerHTML = `${f3(a.hclConc)}<small>M</small>`;
-      else if (a.productKey === 'naoh') r.fourth.innerHTML = `${f3(a.naohConc)}<small>M</small>`;
-      else r.fourth.innerHTML = `${f1(a.salt * 1000)}<small>mmol</small>`;
-      r.fill.style.width = `${Math.min(100, (a.volume / sel.capacity) * 100)}%`;
-      const p = productLabel(sel);
-      r.product.textContent = `${p.name}${p.detail ? ' · ' + p.detail : ''}`;
-      r.pressure.textContent = a.pressure > 0.05 ? `⚠ ${f2(a.pressure)} bar` : '';
-      r.pressure.style.color = a.pressure > 0.5 ? 'var(--red)' : 'var(--amber)';
+      const [label, value, unit] = strength(a);
+      r.fourthLabel.textContent = label;
+      r.fourth.innerHTML = `${value}<small>${unit}</small>`;
+      r.fill.style.height = `${tubeLevel(a.volume / sel.capacity)}%`;
+      r.fill.style.background = solutionColor(sel.contents, a.pH);
       r.emptyBtn.disabled = a.volume <= 0.01;
 
       const compKey = [
@@ -375,6 +374,7 @@ export class BenchPanel {
         this._compKey = compKey;
         const c = sel.contents;
         const lines = [];
+        lines.push(`<div class="analysis-line"><span>Contents</span><b>${PRODUCT_NAMES[a.productKey] || 'Empty'}</b></div>`);
         if (c.ethanol > 0.05) lines.push(`<div class="analysis-line"><span>Ethanol</span><b>${f1(c.ethanol)} mL</b></div>`);
         if (c.denaturant > 0.05) lines.push(`<div class="analysis-line"><span>Methanol (denaturant)</span><b>${f1(c.denaturant)} mL</b></div>`);
         if (c.water > 0.05) lines.push(`<div class="analysis-line"><span>Water</span><b>${f1(c.water)} mL</b></div>`);
@@ -394,88 +394,79 @@ export class BenchPanel {
       else if (mantle && mantle.mantle.on) hint = `Heating at ${Math.round(mantle.mantle.power * 100)}% power.`;
       else if (mantle) hint = 'On the mantle. Select the mantle to switch the heater on.';
       else hint = 'Drag it onto a heating mantle to heat it.';
-      if (a.pressure > 0.5) hint = 'Sealed vessel, pressure rising. Remove the stopper or open a port.';
+      if (a.pressure > 0.05) hint = `Pressure ${f2(a.pressure)} bar. ${a.pressure > 0.5 ? 'The vessel is sealed. Remove the stopper or open a joint.' : hint}`;
       r.vesselHint.textContent = hint;
-      r.vesselHint.style.color = a.pressure > 0.5 || sel.boiling ? 'var(--amber)' : '';
+      r.vesselHint.classList.toggle('hot', a.pressure > 0.5 || sel.boiling);
     }
 
     if (sel && sel.kind === 'mantle') {
       const v = apparatus.vesselOnMantle(sel);
       const power = Math.round((sel.mantle?.power ?? 0.7) * 100);
       if (r.powerLabel) r.powerLabel.innerHTML = `${power}<small>%</small>`;
-      if (r.heaterState) {
-        r.heaterState.textContent = sel.mantle?.on ? 'ON' : 'OFF';
-        r.heaterState.className = 'sel-tag ' + (sel.mantle?.on ? 'amber' : '');
-      }
+      if (r.target) r.target.textContent = f0(22 + 1.5 * power);
       if (r.heaterBtn) {
-        r.heaterBtn.textContent = sel.mantle?.on ? 'HEATER OFF' : 'HEATER ON';
-        r.heaterBtn.className = 'btn small ' + (sel.mantle?.on ? 'danger' : 'primary');
+        r.heaterBtn.textContent = sel.mantle?.on ? 'Turn heater off' : 'Turn heater on';
+        r.heaterBtn.classList.toggle('primary', !sel.mantle?.on);
       }
-      if (r.mantleVessel) r.mantleVessel.textContent = v ? `${v.def.name.split(',')[0]} · ${f1(v.contents.temp)} °C` : '—';
+      if (r.mantleVessel) r.mantleVessel.textContent = v ? `${shortTitle(v)}, ${f1(v.contents.temp)} °C` : 'none';
     }
 
     if (sel && sel.kind === 'burette') {
       const v = this._vesselNearBurette(sel);
       const vol = sel.burette?.volume || 0;
       if (r.buretteVol) r.buretteVol.innerHTML = `${f1(vol)}<small>mL</small>`;
-      if (r.buretteVessel) r.buretteVessel.textContent = v ? `${v.def.name.split(',')[0]} · pH ${f2(v.analysis?.pH ?? 7)}` : '—';
+      if (r.buretteVessel) r.buretteVessel.textContent = v ? `${shortTitle(v)}, pH ${f2(v.analysis?.pH ?? 7)}` : 'none';
+      if (r.fill) r.fill.style.height = `${tubeLevel(vol / 50)}%`;
       for (const b of r.titrateBtns) b.disabled = !v || vol <= 0;
       if (r.fillBtn) r.fillBtn.disabled = vol > 1 || game.inventoryQty('naoh1m') < 50;
     }
 
-    // tutorial (re-render twice a second or when state changes)
-    this._tutTimer += dt;
-    if (this._tutTimer > 0.4 && r.tutorial) {
-      this._tutTimer = 0;
-      const steps = this.ctx.getTutorialSteps();
-      const sig = steps.map((s) => (s.done ? '1' : '0') + s.label).join('|') + (game.state.tutorialDismissed ? 'D' : '');
-      if (sig !== this.tutSignature) {
-        this.tutSignature = sig;
-        this._renderTutorial(steps);
+    if (sel?.clamp && r.clampCm) {
+      r.clampCm.innerHTML = `${cm(sel.clamp.height)}<small>cm</small>`;
+      if (document.activeElement !== r.clampHeight) r.clampHeight.value = sel.clamp.height;
+    }
+
+    this._guideTimer += dt;
+    if (this._guideTimer > 0.4) {
+      this._guideTimer = 0;
+      this._renderGuide();
+      for (const el of this.el.querySelectorAll('[data-status]')) {
+        const node = apparatus.nodes.get(el.dataset.status);
+        const text = node ? this._statusOf(node) : '';
+        if (el.textContent !== text) el.textContent = text;
       }
     }
 
     // HUD
     if (this.hudStatus) {
-      let text = 'BENCH IDLE';
-      let cls = 'dot';
+      let text = 'Nothing is heating';
+      let hot = true;
       const vessels = [...apparatus.nodes.values()].filter((n) => n.kind === 'vessel');
       const danger = vessels.find((n) => (n.contents?.pressure || 0) > 0.5);
       const boiling = vessels.find((n) => n.boiling);
       const heating = [...apparatus.nodes.values()].find((n) => n.kind === 'mantle' && n.mantle?.on);
-      if (danger) {
-        text = `OVERPRESSURE · ${f2(danger.contents.pressure)} bar`;
-        cls = 'dot amber';
-      } else if (boiling) {
-        text = `DISTILLING · ${f1(boiling.contents.temp)} °C`;
-        cls = 'dot amber';
-      } else if (heating) {
-        text = `HEATING · ${Math.round(heating.mantle.power * 100)}%`;
-        cls = 'dot amber';
-      } else {
-        text = 'BENCH IDLE';
-        cls = 'dot cyan';
-      }
+      if (danger) text = `Overpressure, ${f2(danger.contents.pressure)} bar`;
+      else if (boiling) text = `Boiling at ${f1(boiling.contents.temp)} °C`;
+      else if (heating) text = `Heating at ${Math.round(heating.mantle.power * 100)}%`;
+      else hot = false;
       this.hudStatus.textContent = text;
-      if (this.hudDot) this.hudDot.className = cls;
+      this.hudDot?.classList.toggle('hot', hot);
     }
   }
 
-  _renderTutorial(steps) {
-    const block = this.refs.tutorial;
-    if (!block) return;
+  /** First-contract guide over the lab: the next step, and all of them when opened. */
+  _renderGuide() {
+    const steps = this.ctx.getTutorialSteps();
     const done = steps.filter((s) => s.done).length;
-    const collapsed = this.ctx.game.state.tutorialDismissed;
-    const pct = steps.length ? Math.round((done / steps.length) * 100) : 0;
-    block.innerHTML = `
-      <div class="tut-head" data-action="tutorial-toggle">
-        <span class="panel-title">LAB NOTEBOOK · CONTRACT #1</span>
-        <span class="mono tiny ${done === steps.length ? 'green' : 'amber'}">${done}/${steps.length} ${collapsed ? '▸' : '▾'}</span>
-      </div>
-      <div class="progress-line"><i style="width:${pct}%"></i></div>
-      ${collapsed ? '' : `<div class="tut-list" style="padding-top:9px">${steps.map((s, i) => `
-        <div class="tut-step ${s.done ? 'done' : ''}"><span class="ts ${s.done ? 'done' : ''}">${s.done ? '✓' : String(i + 1).padStart(2, '0')}</span><span>${esc(s.label)}</span></div>
-      `).join('')}</div>`}
-    `;
+    const key = `${this.guideOpen}|${steps.map((s) => (s.done ? 1 : 0)).join('')}`;
+    if (key === this.guideKey) return;
+    this.guideKey = key;
+    const next = steps.find((s) => !s.done);
+    this.guide.innerHTML = !next ? '' : `<div class="guide-bar"><i style="width:${(done / steps.length) * 100}%"></i></div>
+      <button class="guide-head" type="button" aria-expanded="${this.guideOpen}">
+        <span class="guide-top"><span>First contract, ${done} of ${steps.length} done</span><span>${this.guideOpen ? 'Hide steps' : 'All steps'}</span></span>
+        ${this.guideOpen ? '' : `<span class="guide-next">${esc(next.label)}</span>`}
+      </button>
+      ${this.guideOpen ? `<ol class="guide-steps">${steps.map((s) => `<li class="${s.done ? 'done' : ''}">${esc(s.label)}</li>`).join('')}</ol>` : ''}`;
   }
 }

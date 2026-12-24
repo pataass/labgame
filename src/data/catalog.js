@@ -80,7 +80,7 @@ export const PRODUCTS = {
 /**
  * Catalog items.
  * category: glassware | hardware | reagents | consumables
- * kind: vessel | stillHead | condenser | adapter | column | mantle | burette | stopper | decor | bottle
+ * kind: vessel | stillHead | condenser | adapter | column | mantle | burette | stopper | stand | clamp | jack | bottle
  */
 /** Suppliers shown in the store. Item numbers (sku) and prices exist only in the game. */
 const SUPPLIER = {
@@ -303,15 +303,29 @@ export const ITEMS = {
   },
   retortStand: {
     id: 'retortStand',
-    name: 'Retort stand with clamps',
+    name: 'Retort stand',
     nameCs: 'Stojan s držáky',
     category: 'hardware',
-    kind: 'decor',
+    kind: 'stand',
     model: 'retortStand',
+    includes: { clamp: 2 },
     price: 38,
     brand: BRAND.BOCHEM,
-    desc: 'Cast-iron base, stainless rod and two boss-head clamps for securing glassware.',
+    desc: 'Cast-iron base with a stainless rod. Comes with two clamps that slide along the rod and hold glassware.',
     specs: ['60 cm rod', '2 clamps', 'cast iron'],
+    joints: [],
+  },
+  clamp: {
+    id: 'clamp',
+    name: 'Clamp with boss head',
+    nameCs: 'Držák se svorkou',
+    category: 'hardware',
+    kind: 'clamp',
+    model: 'clamp',
+    price: 9,
+    brand: BRAND.BOCHEM,
+    desc: 'Drag it onto a retort stand, or onto a flask, condenser or column within reach of one. Glassware it holds stays at that height.',
+    specs: ['boss head', 'rubber jaws', 'up to 190 mm reach'],
     joints: [],
   },
   labJack: {
@@ -657,7 +671,7 @@ const LISTING = {
   CORNING: { beaker250: 'CW-G-5250', bottlePack: 'CW-P-0250' },
   SCHOTT: { stillHead: 'CW-G-6100', liebigCondenser: 'CW-G-6200', receivingAdapter: 'CW-G-6300' },
   COLE: { heatingMantle: 'CW-H-0250' },
-  BOCHEM: { retortStand: 'CW-H-1060', labJack: 'CW-H-2460' },
+  BOCHEM: { retortStand: 'CW-H-1060', clamp: 'CW-H-1062', labJack: 'CW-H-2460' },
   HONEYWELL: { hcl1m: 'CW-R-3010' },
   ROTH: { ethanol998: 'CW-R-2030' },
   MERCK: { phenolphthalein: 'CW-R-6010' },

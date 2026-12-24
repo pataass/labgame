@@ -26,18 +26,21 @@ The .exe is a single portable file that needs no installation or network. It kee
 ## Gameplay loop
 
 1. **Contracts** – accept a job (deadline starts on acceptance). Each lists product, volume, purity/concentration/pH, hazards, reward and required steps.
-2. **Supplier Store** – buy glassware, hardware and reagents with the lab budget. Most glassware and hardware comes from two or three makers at different prices; the pieces work the same. Checkout queues a delivery (~15 lab minutes; 1 real second = 1 lab minute).
+2. **Store** – buy glassware, hardware and reagents with the lab budget. Most glassware and hardware comes from two or three makers at different prices; the pieces work the same. Checkout queues a delivery (~15 lab minutes; 1 real second = 1 lab minute).
 3. **Inventory** – unpack arrived deliveries, place glassware on the bench, add reagents to the selected vessel, fill shipping bottles.
-4. **3D Bench** – assemble the apparatus with click-to-snap joints (cone ↔ socket of the same size):
+4. **Bench** – assemble the apparatus with click-to-snap joints (cone ↔ socket of the same size):
    - Click glassware to select it. Its free joints glow **amber**; compatible joints on other parts glow **cyan**. Click a cyan joint to snap.
-   - Drag a part to move it (connected assemblies, the mantle and the lab jack travel with it). Drag empty space to orbit the camera.
+   - Drag a part to move it (connected assemblies, the mantle, the lab jack and a stand that holds it travel with it). Drag empty space to orbit the camera.
+   - Drag pieces out of the "In stock" list straight onto the bench.
+   - Drag a clamp onto a retort stand's rod, or onto a flask neck, condenser or column up to 190 mm from a rod. Glassware it holds stays at that height and moves when you slide the clamp. "Let go" sets it down.
+   - In first person, press E on a retort stand to pick it up with its clamps on, or on a single clamp to move it.
    - Use the bench panel to switch the mantle on/off and set power, empty or remove vessels, fill/titrate with the burette, and unsnap joints.
    - Heating a sealed apparatus builds overpressure and pops the stopper with a warning.
-5. **Label Printer** – fill in name, formula, declared value (purity / concentration / pH), batch ID and GHS pictograms. Declared values are checked against the bottle's real measured contents at shipping.
-6. **Contracts → VALIDATE & SHIP** – inspection runs nine checks (identity, volume, assay, label present, name, formula, declared value, hazard set, batch ID). Passing pays the reward and unlocks new glassware and orders.
+5. **Label printer** – fill in name, formula, declared value (purity / concentration / pH), batch ID and GHS pictograms. Declared values are checked against the bottle's real measured contents at shipping.
+6. **Contracts → Inspect and ship** – inspection runs nine checks (identity, volume, assay, label present, name, formula, declared value, hazard set, batch ID). Passing pays the reward and unlocks new glassware and orders.
 
 ### Starter kit
-$500 budget, a 250 mL round-bottom flask seated on a heating mantle, a 250 mL Erlenmeyer flask and 2000 mL distilled water. Contract #1 requires ordering a distillation still head, Liebig condenser, receiving adapter, 100 mL receiving flask, ethanol wash and shipping bottles.
+$500 budget, a 250 mL round-bottom flask seated on a heating mantle, a retort stand with two clamps, a 250 mL Erlenmeyer flask and 2000 mL distilled water. Contract #1 requires ordering a distillation still head, Liebig condenser, receiving adapter, 100 mL receiving flask, ethanol wash and shipping bottles.
 
 ### Contracts
 | # | Client | Product | Unlocks |
@@ -53,7 +56,7 @@ $500 budget, a 250 mL round-bottom flask seated on a heating mantle, a 250 mL Er
 ```
 index.html               app shell: header, tabs, five views
 src/main.js              bootstrap, frame loop, tab switching, ctx actions, tutorial, toasts
-src/style.css            dark industrial theme (#0f1216, amber #f59e0b, cyan #06b6d4)
+src/style.css            white enamel and cobalt theme (#e8eef1, #1b46b4), phenolphthalein pink #b8156a for attention
 src/state.js             central Game state: budget, inventory, bottles, deliveries, contracts, persistence
 src/data/catalog.js      glassware / hardware / reagents (English + Czech tooltip, NS specs, prices, GHS)
 src/data/contracts.js    contract definitions and requirements

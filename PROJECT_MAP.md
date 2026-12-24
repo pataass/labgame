@@ -26,7 +26,7 @@ C:\games\labgame\
 ├── src/
 │   ├── main.js             # Bootstrap: Game/LabScene/Apparatus/Sim/UI wiring, frame loop, tab switching
 │   ├── state.js            # Game class: localStorage save/load, budget, inventory, deliveries, contracts, clock
-│   ├── style.css           # Dark industrial theme (#0f1216, amber #f59e0b, cyan #06b6d4)
+│   ├── style.css           # White enamel and cobalt theme (#e8eef1, #1b46b4), pink #b8156a for attention; first-person hides rail and panel
 │   ├── assets/
 │   │   ├── chem/           # 2D structures (SVG, generated from PubChem)
 │   │   ├── ghs/            # GHS pictograms (SVG)
@@ -44,6 +44,7 @@ C:\games\labgame\
 │   │   ├── glassware.js    # Procedural glassware: joints, vesselModel() profiles + volume table, clear glass, prints, mantle, burette, jack
 │   │   ├── brandLogos.js   # Logo lookup (assets/brands first, then textures/logos), loadLogoInk(), brandPlate() nameplates
 │   │   ├── rig.js          # Pose solver: same pose for a set of joints in any snapping order; vessels upright
+│   │   ├── clamping.js     # Retort stand + clamp rules: grip zones, reach, clamp state and pose
 │   │   ├── seating.js      # Where a vessel rests on a mantle or lab jack (seatHeight, clampJack)
 │   │   ├── apparatus.js    # Apparatus class: node graph, joint rules (canMate, needsAdapter), drag, select, jacks, highlights
 │   │   ├── labVisuals.js   # Shared visuals: MAT materials, CanvasTextures, boxes/cylinders, bottles, boxes, screens, floor decals
@@ -52,7 +53,7 @@ C:\games\labgame\
 │   ├── sim/
 │   │   └── chemistry.js    # ChemistrySim: heating/boiling/distillation path, distilled-in-lab record, overpressure, titration, pH, validateShipment
 │   └── ui/
-│       ├── bench.js        # BenchPanel: apparatus HUD, heater/reagent/burette controls, lab notebook
+│       ├── bench.js        # BenchPanel: selected piece with graduated tube, heater/burette/clamp controls, stock (drag or click), first-contract guide
 │       ├── store.js        # Supplier catalog, grade and maker picker, supplier filter, cart, checkout
 │       ├── dataSheet.js    # Data sheet dialogs for substances and glassware
 │       ├── inventory.js    # Deliveries, equipment, reagents, bottles; unpack/add/fill/label actions
@@ -65,6 +66,7 @@ C:\games\labgame\
 │   ├── pointertest.mjs     # Real mouse click-select / click-to-snap / drag / deselect test
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
+│   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
 │   ├── savetest.mjs        # Unreadable saves are kept; UV-Vis reading follows concentration, not volume
 │   ├── _balcheck.mjs / _probe.mjs / _tour.mjs  # Debug / probe scripts
 │   └── shots/              # Screenshots from test runs
@@ -77,11 +79,11 @@ C:\games\labgame\
 
 **Game loop / render loop:** `LabScene.start(onFrame)` runs a `requestAnimationFrame` loop. Each frame calls `game.tickClock(dt)`, `sim.tick(dt)`, `apparatus.tick(dt,t)`, `fp.update(dt,t)`, `stations.update(dt,t)`, `benchPanel.update(dt)`, then renders the Three.js scene. Save to `localStorage` every 8 seconds.
 
-**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `commit(save)` persists to `localStorage` and emits a `change` event that all UI modules subscribe to. `loadState()` reads `chemworks.save.v1` from localStorage; `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints). A save it cannot read is copied to `chemworks.save.v1.unreadable-<time>` before the new lab saves; if the copy fails, saving stays off until NEW LAB.
+**State management:** `state.js` exports `Game` class holding the single source of truth (`this.state`): budget, clock (minutes since 08:00 day 1), inventory, bottles, cart, deliveries, placements, connections, contracts, stats. `commit(save)` persists to `localStorage` and emits a `change` event that all UI modules subscribe to. `loadState()` reads `chemworks.save.v1` from localStorage; `refitGlassware()` migrates saves older than `glasswareRev` 2 once (reseats vessels, grants one receiving adapter to saves with a condenser and fits it into old condenser-to-receiver joints), and `addStandAndClamps()` migrates saves older than revision 3 (adds the bench stand with two clamps, grants two clamps per stand already owned). A save it cannot read is copied to `chemworks.save.v1.unreadable-<time>` before the new lab saves; if the copy fails, saving stays off until New lab.
 
-**Physics / interaction:** `apparatus.js` handles the 3D bench interaction layer: pointer-down selects glassware or activates a port ring; drag moves an entire snapped assembly (vessels travel with their mantle/jack); click-to-snap connects compatible NS joints (cone↔socket, same size). After every joint change `rig.js` poses the whole setup, so the result never depends on the snapping order; joints that would tilt a flask are refused. Vessels rest on supports at heights from `seating.js`, and lab jacks adjust themselves to the vessel above. `main.js` creates the stations before `apparatus.loadFromState()`, because the balance pan is a surface vessels can stand on. `firstPerson.js` adds an optional walk mode (PointerLockControls, WASD, E to use stations, placement ghosts, pouring). `stations.js` builds physical lab stations (analytical bench with balance/pH/UV-Vis screens, stockroom, supplier terminal, delivery crates, packaging desk, drop-off pad).
+**Physics / interaction:** `apparatus.js` handles the 3D bench interaction layer: pointer-down selects glassware or activates a port ring; drag moves an entire snapped assembly (vessels travel with their mantle/jack); click-to-snap connects compatible NS joints (cone↔socket, same size). After every joint change `rig.js` poses the whole setup, so the result never depends on the snapping order; joints that would tilt a flask are refused. Vessels rest on supports at heights from `seating.js`, and lab jacks adjust themselves to the vessel above. A clamp is its own node (`node.clamp`, rules in `clamping.js`): it sits on a stand's rod and may hold one piece of glass, which counts as support for that setup; `_refitClamps()` puts clamps back on their rod and glass after every move and lets go of glass that went out of reach. `main.js` creates the stations before `apparatus.loadFromState()`, because the balance pan is a surface vessels can stand on. `firstPerson.js` adds an optional walk mode (PointerLockControls, WASD, E to use stations, placement ghosts, pouring). `stations.js` builds physical lab stations (analytical bench with balance/pH/UV-Vis screens, stockroom, supplier terminal, delivery crates, packaging desk, drop-off pad).
 
-**UI / HUD layers:** Tabbed views — Bench (3D canvas + bench HUD + side panel), Store (catalog + cart), Inventory (deliveries/equipment/reagents/bottles), Contracts (board + inspection), Labeler (GHS label printer). `main.js` owns the `ctx` object shared by all UI modules and exposes `window.CHEMWORKS` for automation tests.
+**UI / HUD layers:** Tabbed views — Bench (3D canvas + side panel), Store (catalog + cart), Inventory (deliveries/equipment/reagents/bottles), Contracts (board + inspection), Labeler (GHS label printer). `main.js` owns the `ctx` object shared by all UI modules and exposes `window.CHEMWORKS` for automation tests.
 
 ## 3. Dependency / data flow
 
