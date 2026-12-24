@@ -1020,7 +1020,7 @@ export class Apparatus {
     const onRod = new THREE.Vector3();
     for (const stand of stands) {
       const foot = rodFoot(stand.group);
-      const gap = Math.sqrt(raycaster.ray.distanceSqToSegment(foot, foot.clone().setY(foot.y + STAND.rodTop), onRay, onRod));
+      const gap = Math.sqrt(Math.max(0, raycaster.ray.distanceSqToSegment(foot, foot.clone().setY(foot.y + STAND.rodTop), onRay, onRod))); // rounding can take it below 0
       const far = onRay.distanceTo(raycaster.ray.origin);
       if (gap < 0.16 && far <= maxDistance && (!rod || gap < rod.gap)) rod = { stand, gap, far, height: clampHeight(onRod.y - foot.y) };
     }

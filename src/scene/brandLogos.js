@@ -11,7 +11,6 @@ const urls = (modules) =>
 
 const REAL_LOGOS = urls(import.meta.glob('../assets/brands/*.svg', { query: '?url', import: 'default', eager: true }));
 const FALLBACK_LOGOS = urls(import.meta.glob('../assets/textures/logos/*.svg', { query: '?url', import: 'default', eager: true }));
-const BADGES = urls(import.meta.glob('../assets/textures/badges/*.svg', { query: '?url', import: 'default', eager: true }));
 
 /** File names tried for a brand, e.g. 'Sigma Aldrich' -> sigma-aldrich, sigma. */
 function brandKeys(brand) {
@@ -94,45 +93,26 @@ export function loadLogoInk(brand, color) {
   return inks.get(key);
 }
 
-const BADGE_FILES = {
-  borosilicate: 'borosilicate',
-  graduation: 'graduation',
-  temperature: 'temperature',
-  station: 'station-badge',
-  burette: 'burette-badge',
-};
-const badges = new Map();
-
 const plates = new Map();
-/** Nameplate of a machine: maker on top, then what it is and its rating. */
-export function brandPlate(brand, title, sub) {
-  const key = `${brand}|${title}|${sub}`;
+/** Maker, model and rating as printed on a machine, in one ink on a clear background. */
+export function brandPlate(brand, title, sub, ink = '#eef3ff') {
+  const key = `${brand}|${title}|${sub}|${ink}`;
   if (!plates.has(key)) {
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 308;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#2a2a2a';
-    ctx.beginPath();
-    ctx.roundRect(0, 0, 512, 308, 26);
-    ctx.fill();
-    ctx.strokeStyle = '#666';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.roundRect(11, 11, 490, 286, 20);
-    ctx.stroke();
+    ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const line = (str, y, size, color, weight) => {
-      ctx.font = `${weight} ${size}px Arial, Helvetica, sans-serif`;
-      ctx.fillStyle = color;
-      ctx.fillText(str, 256, y, 452);
+    const line = (str, y, size, weight, alpha) => {
+      ctx.globalAlpha = alpha;
+      ctx.font = `${weight} ${size}px Inter, sans-serif`;
+      ctx.fillText(str, 256, y, 480);
     };
-    line(brand.toUpperCase(), 92, 66, '#f1f1f1', 700);
-    ctx.fillStyle = '#555';
-    ctx.fillRect(50, 146, 412, 4);
-    line(title, 192, 42, '#ddd', 700);
-    line(sub, 250, 32, '#9a9a9a', 400);
+    line(brand, 92, 78, 750, 1);
+    line(title, 178, 50, 600, 0.95);
+    line(sub, 240, 40, 500, 0.75);
     const tex = new THREE.CanvasTexture(c);
     tex.name = `plate-${key}`;
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -140,25 +120,4 @@ export function brandPlate(brand, title, sub) {
     plates.set(key, tex);
   }
   return plates.get(key);
-}
-
-/** Machine nameplate texture. The canvas keeps one size, so the GPU texture is never re-allocated. */
-export function getBadge(name) {
-  const url = BADGES[BADGE_FILES[name]];
-  if (!url) return null;
-  if (!badges.has(name)) {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 308;
-    const tex = new THREE.CanvasTexture(c);
-    tex.name = `badge-${name}`;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    loadImage(url).then((img) => {
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      tex.needsUpdate = true;
-    }).catch((err) => console.error('[CHEMWORKS] badge', err.message));
-    badges.set(name, tex);
-  }
-  return badges.get(name);
 }

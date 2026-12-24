@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { GHS } from '../data/catalog.js';
 import { analyzeContents } from '../sim/chemistry.js';
+import { drawMark, drawWord } from '../ui/logo.js';
+import { addModel } from './modelKit.js';
 
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const damp = (cur, target, lambda, dt) => lerp(cur, target, 1 - Math.exp(-lambda * dt));
@@ -14,6 +16,8 @@ export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /* ------------------------------------------------------------------ */
 /*  Shared materials                                                   */
 /* ------------------------------------------------------------------ */
+
+const std = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
 export const MAT = {
   ghost: new THREE.MeshBasicMaterial({
@@ -25,27 +29,32 @@ export const MAT = {
   }),
   ghostLine: new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.9 }),
   outline: new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.0, depthWrite: false }),
-  cardboard: new THREE.MeshStandardMaterial({ color: 0xb98d5f, roughness: 0.88, metalness: 0.02 }),
-  cardboardDark: new THREE.MeshStandardMaterial({ color: 0x8f6a45, roughness: 0.9, metalness: 0.02 }),
-  tape: new THREE.MeshStandardMaterial({ color: 0xd9c7a3, roughness: 0.35, metalness: 0.05, transparent: true, opacity: 0.9 }),
-  paper: new THREE.MeshStandardMaterial({ color: 0xf1ede2, roughness: 0.75, metalness: 0.0 }),
-  shelfMetal: new THREE.MeshStandardMaterial({ color: 0x27313c, roughness: 0.48, metalness: 0.75 }),
-  shelfBoard: new THREE.MeshStandardMaterial({ color: 0x1c242d, roughness: 0.62, metalness: 0.35 }),
-  deviceBody: new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: 0.55, metalness: 0.2 }),
-  deviceTrim: new THREE.MeshStandardMaterial({ color: 0x3a4654, roughness: 0.25, metalness: 0.9 }),
-  deviceAccent: new THREE.MeshStandardMaterial({ color: 0x0f1720, roughness: 0.5, metalness: 0.3 }),
-  darkScreen: new THREE.MeshStandardMaterial({ color: 0x05090d, roughness: 0.25, metalness: 0.1 }),
-  glassShield: new THREE.MeshPhysicalMaterial({
-    color: 0xbfe9ff,
-    roughness: 0.04,
-    metalness: 0,
-    transmission: 0.85,
-    thickness: 0.03,
-    transparent: true,
-    opacity: 0.35,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  }),
+  cardboard: std(0xa9804f, 0.9),
+  cardboardDark: std(0x7d5b38, 0.92),
+  tape: new THREE.MeshStandardMaterial({ color: 0xb88a4e, roughness: 0.28, transparent: true, opacity: 0.88 }),
+  tapeRoll: std(0xb98f58, 0.35),
+  bulb: std(0xcfe6f2, 0.08),
+  paper: std(0xe6e4dc, 0.8),
+  // powder-coated metal and moulded plastic
+  enamel: std(0xc6cfd5, 0.45),
+  enamelShade: std(0x97a3ad, 0.5),
+  whitePlastic: std(0xe2e6e8, 0.5),
+  cobalt: std(0x1b46b4, 0.4),
+  graphite: std(0x272d34, 0.55),
+  steelPainted: std(0x39444f, 0.5, 0.2),
+  rubber: std(0x15181c, 0.92),
+  // metal
+  steel: std(0xbfc6cc, 0.3, 1),
+  // room
+  wall: std(0x141b23, 0.9),
+  wallPanel: std(0x2a3642, 0.78),
+  epoxyEdge: std(0x1c2127, 0.4),
+  beechEdge: std(0x8a5a30, 0.5),
+  nightGlass: std(0x0a141e, 0.08, 0.3),
+  lamp: new THREE.MeshBasicMaterial({ color: 0xf6faff }),
+  signPanel: new THREE.MeshLambertMaterial({ color: 0x0b0e1c }),
+  darkScreen: std(0x05090d, 0.25, 0.1),
+  glassShield: new THREE.MeshStandardMaterial({ color: 0xdff1ff, roughness: 0.05, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.6 }),
   bottleGlass: new THREE.MeshPhysicalMaterial({
     color: 0xe8f6ff,
     roughness: 0.06,
@@ -70,30 +79,13 @@ export const MAT = {
     envMapIntensity: 1.5,
     depthWrite: false,
   }),
-  capBlack: new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.55, metalness: 0.1 }),
-  capBlue: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.15 }),
-  capWhite: new THREE.MeshStandardMaterial({ color: 0xd7dee6, roughness: 0.5, metalness: 0.05 }),
-  capAmber: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4, metalness: 0.2 }),
-  padBody: new THREE.MeshStandardMaterial({ color: 0x2b333d, roughness: 0.6, metalness: 0.3 }),
-  padStripe: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, metalness: 0.1, emissive: 0xf59e0b, emissiveIntensity: 0.25 }),
-  cyanEmissive: new THREE.MeshBasicMaterial({ color: 0x06b6d4 }),
-  amberEmissive: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
+  amberOpaque: std(0x5e2c0a, 0.16),
+  capBlack: std(0x171b20, 0.5),
+  capBlue: std(0x1d4ed8, 0.42),
+  padStripe: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, emissive: 0xf59e0b, emissiveIntensity: 0.25 }),
+  ledBlue: new THREE.MeshBasicMaterial({ color: 0x6f9dff }),
   stream: new THREE.MeshBasicMaterial({ color: 0x9fe7ff, transparent: true, opacity: 0.72, depthWrite: false }),
   drop: new THREE.MeshBasicMaterial({ color: 0xbff1ff, transparent: true, opacity: 0.85, depthWrite: false }),
-  // Machine badge — metallic screen-printed nameplate material for lab equipment
-  machineBadge: new THREE.MeshStandardMaterial({
-    color: 0x2A2A2A,
-    roughness: 0.3,
-    metalness: 0.85,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  }),
-  machineTrim: new THREE.MeshStandardMaterial({
-    color: 0x8E8E8E,
-    roughness: 0.25,
-    metalness: 0.9,
-  }),
 };
 
 const liquidMats = new Map();
@@ -180,38 +172,71 @@ export function makeCanvasTexture(key, w, h, draw, opts = {}) {
   return tex;
 }
 
-/* ---- shared cardboard texture ---- */
+/* ---- shared cardboard texture: kraft paper with the flutes showing through ---- */
 export function cardboardTexture() {
-  return makeCanvasTexture('cardboard-tex', 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#b98d5f';
+  return makeCanvasTexture('cardboard-tex', 512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#b48855';
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) {
-      const a = Math.random() * 0.08;
-      ctx.fillStyle = Math.random() > 0.5 ? `rgba(70,45,20,${a})` : `rgba(255,235,200,${a})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 10, 1);
+    for (let x = 0; x < w; x += 8) {
+      ctx.fillStyle = 'rgba(74,46,18,0.07)';
+      ctx.fillRect(x, 0, 3, h);
     }
-    ctx.strokeStyle = 'rgba(80,52,24,0.18)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 6; i++) {
-      const y = Math.random() * h;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y + (Math.random() - 0.5) * 8);
-      ctx.stroke();
+    for (let i = 0; i < 4200; i++) {
+      const a = Math.random() * 0.14;
+      ctx.fillStyle = Math.random() > 0.5 ? `rgba(70,45,20,${a})` : `rgba(255,232,196,${a})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 12, 1);
     }
   });
 }
 
-let cardboardMatTex = null;
+let cardboardMat = null;
 export function cardboardMaterial() {
-  if (!cardboardMatTex) {
-    const tex = cardboardTexture();
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    cardboardMatTex = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.88, metalness: 0.02 });
-  }
-  return cardboardMatTex;
+  if (!cardboardMat) cardboardMat = new THREE.MeshStandardMaterial({ map: cardboardTexture(), color: 0xd8cfc6, roughness: 0.9, metalness: 0 });
+  return cardboardMat;
 }
+
+/** Handling marks printed on a box: this way up, fragile, keep dry. */
+function boxPrintMaterial() {
+  const map = makeCanvasTexture('box-print', 512, 192, (ctx) => {
+    ctx.strokeStyle = ctx.fillStyle = 'rgba(38,24,12,0.86)';
+    ctx.lineWidth = 9;
+    ctx.lineJoin = 'round';
+    for (const x of [52, 112]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 26);
+      ctx.lineTo(x + 24, 66);
+      ctx.lineTo(x + 9, 66);
+      ctx.lineTo(x + 9, 138);
+      ctx.lineTo(x - 9, 138);
+      ctx.lineTo(x - 9, 66);
+      ctx.lineTo(x - 24, 66);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillRect(26, 152, 112, 10);
+    // wine glass
+    ctx.beginPath();
+    ctx.moveTo(222, 28);
+    ctx.lineTo(290, 28);
+    ctx.quadraticCurveTo(292, 98, 256, 100);
+    ctx.quadraticCurveTo(220, 98, 222, 28);
+    ctx.fill();
+    ctx.fillRect(251, 98, 10, 52);
+    ctx.fillRect(230, 150, 52, 12);
+    // umbrella
+    ctx.beginPath();
+    ctx.arc(420, 92, 62, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(420, 88);
+    ctx.lineTo(420, 142);
+    ctx.arc(406, 142, 14, 0, Math.PI);
+    ctx.stroke();
+  });
+  boxPrint ||= new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9 });
+  return boxPrint;
+}
+let boxPrint = null;
 
 /* ------------------------------------------------------------------ */
 /*  GHS label canvas                                                   */
@@ -412,6 +437,21 @@ export function ghsLabelTexture(data) {
 /*  Reagent bottles (stockroom / in-hand / ghost)                      */
 /* ------------------------------------------------------------------ */
 
+/** Moulded bottle with a ribbed screw cap. r: body radius, h: height to the shoulder, top: height of the cap. */
+function bottleShape(k, { glass, cap }, { r, h, neck, top }) {
+  k.lathe(glass, [
+    [0, 0.004], [r * 0.72, 0.004], [r * 0.8, 0], [r * 0.93, 0.003], [r, 0.012], [r, h], [r * 0.985, h + 0.012], [r * 0.9, h + 0.025],
+    [r * 0.7, h + 0.038], [neck + 0.004, h + 0.047], [neck, h + 0.056], [neck, top - 0.034],
+  ], { seg: 48 });
+  k.lathe(cap, [[neck + 0.004, top - 0.036], [neck + 0.0075, top - 0.034], [neck + 0.0075, top - 0.03], [neck + 0.0055, top - 0.028], [neck + 0.0055, top - 0.003], [neck + 0.003, top], [0, top]], { seg: 32 });
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    k.box(cap, 0.0032, 0.022, 0.0026, Math.sin(a) * (neck + 0.0056), top - 0.0155, Math.cos(a) * (neck + 0.0056), { r: 0, ry: a });
+  }
+}
+export const buildReagentShape = (k, mats) => bottleShape(k, mats, { r: 0.058, h: 0.165, neck: 0.0245, top: 0.295 });
+const buildShippingShape = (k, mats) => bottleShape(k, mats, { r: 0.054, h: 0.15, neck: 0.0225, top: 0.274 });
+
 const reagentLabelCache = new Map();
 function reagentLabelTexture(def) {
   if (reagentLabelCache.has(def.id)) return reagentLabelCache.get(def.id);
@@ -444,26 +484,14 @@ export function reagentColor(def) {
 export function buildReagentBottle(def, amount = def.pack || 500, opts = {}) {
   const group = new THREE.Group();
   group.name = `reagent-${def.id}`;
-  const glassMat = opts.ghost ? MAT.ghost : MAT.bottleGlass;
-  const body = new THREE.Mesh(sharedCylGeo(0.058, 0.058, 0.17, 20), glassMat);
-  body.position.y = 0.085;
-  group.add(body);
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.058, 0.045, 20, 1, true), glassMat);
-  shoulder.position.y = 0.1925;
-  group.add(shoulder);
-  const neck = new THREE.Mesh(sharedCylGeo(0.024, 0.026, 0.045, 16), glassMat);
-  neck.position.y = 0.2375;
-  group.add(neck);
-  const capMat = opts.ghost ? MAT.ghost : def.unit === 'g' ? MAT.capBlue : MAT.capBlack;
-  const cap = new THREE.Mesh(sharedCylGeo(0.03, 0.03, 0.035, 16), capMat);
-  cap.position.y = 0.2775;
-  group.add(cap);
+  const cap = def.unit === 'g' ? MAT.capBlue : MAT.capBlack;
+  addModel(group, `reagent:${def.unit === 'g'}`, (k) => buildReagentShape(k, { glass: MAT.bottleGlass, cap }));
 
   if (!opts.ghost) {
     const pack = def.pack || 500;
     const capAmount = Math.max(0.0001, Math.min(1, amount / pack));
     const fullH = 0.145;
-    const liquid = new THREE.Mesh(sharedCylGeo(0.049, 0.049, fullH, 18), reagentLiquidMaterial(reagentColor(def)));
+    const liquid = new THREE.Mesh(sharedCylGeo(0.0525, 0.0525, fullH, 40), reagentLiquidMaterial(reagentColor(def)));
     liquid.scale.y = capAmount;
     liquid.position.y = 0.008 + (fullH * capAmount) / 2;
     group.add(liquid);
@@ -472,7 +500,7 @@ export function buildReagentBottle(def, amount = def.pack || 500, opts = {}) {
     group.userData.liquidPack = pack;
 
     // curved GHS label
-    const labelGeo = new THREE.CylinderGeometry(0.0595, 0.0595, 0.122, 20, 1, true, -0.95, 1.9);
+    const labelGeo = new THREE.CylinderGeometry(0.0587, 0.0587, 0.122, 40, 1, true, -0.95, 1.9);
     const labelMat = new THREE.MeshStandardMaterial({
       map: reagentLabelTexture(def),
       roughness: 0.62,
@@ -488,7 +516,7 @@ export function buildReagentBottle(def, amount = def.pack || 500, opts = {}) {
   }
   group.traverse((o) => {
     if (o.isMesh) {
-      o.castShadow = !opts.ghost;
+      o.castShadow = !opts.ghost && !o.material.transparent;
       o.receiveShadow = false;
       if (opts.ghost) o.material = MAT.ghost;
     }
@@ -534,19 +562,7 @@ function shipLabelData(bottle, game) {
 export function buildShippingBottle(bottle, opts = {}) {
   const group = new THREE.Group();
   group.name = `bottle-${bottle.uid || 'x'}`;
-  const glassMat = opts.ghost ? MAT.ghost : MAT.amberGlass;
-  const body = new THREE.Mesh(sharedCylGeo(0.054, 0.054, 0.155, 20), glassMat);
-  body.position.y = 0.0775;
-  group.add(body);
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.054, 0.045, 20, 1, true), glassMat);
-  shoulder.position.y = 0.1775;
-  group.add(shoulder);
-  const neck = new THREE.Mesh(sharedCylGeo(0.022, 0.024, 0.04, 16), glassMat);
-  neck.position.y = 0.22;
-  group.add(neck);
-  const cap = new THREE.Mesh(sharedCylGeo(0.028, 0.028, 0.034, 16), opts.ghost ? MAT.ghost : MAT.capAmber);
-  cap.position.y = 0.257;
-  group.add(cap);
+  addModel(group, 'shipping-bottle', (k) => buildShippingShape(k, { glass: MAT.amberGlass, cap: MAT.capBlack }));
 
   if (!opts.ghost && bottle.contents && bottle.contents.volume > 0.2) {
     const a = analyzeContents(bottle.contents);
@@ -559,7 +575,7 @@ export function buildShippingBottle(bottle, opts = {}) {
       roughness: 0.12,
       depthWrite: false,
     });
-    const liquid = new THREE.Mesh(sharedCylGeo(0.046, 0.046, h, 18), liqMat);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.049, 0.049, h, 40), liqMat);
     liquid.position.y = 0.008 + h / 2;
     group.add(liquid);
   }
@@ -567,7 +583,7 @@ export function buildShippingBottle(bottle, opts = {}) {
   if (!opts.ghost && bottle.label) {
     const data = shipLabelData(bottle);
     const tex = ghsLabelTexture(data);
-    const labelGeo = new THREE.CylinderGeometry(0.0555, 0.0555, 0.12, 20, 1, true, -0.95, 1.9);
+    const labelGeo = new THREE.CylinderGeometry(0.0547, 0.0547, 0.12, 40, 1, true, -0.95, 1.9);
     const labelMat = new THREE.MeshStandardMaterial({
       map: tex,
       roughness: 0.6,
@@ -583,7 +599,7 @@ export function buildShippingBottle(bottle, opts = {}) {
 
   group.traverse((o) => {
     if (o.isMesh) {
-      o.castShadow = !opts.ghost;
+      o.castShadow = !opts.ghost && !o.material.transparent;
       if (opts.ghost) o.material = MAT.ghost;
     }
   });
@@ -597,27 +613,21 @@ export function buildShippingBottle(bottle, opts = {}) {
 function deliveryLabelTexture(delivery, text) {
   const key = `crlabel:${delivery?.id || 'x'}`;
   return makeCanvasTexture(key, 384, 240, (ctx, w, h) => {
-    ctx.fillStyle = '#f1ede2';
+    ctx.fillStyle = '#f4f3ee';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#0b0f13';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.fillStyle = '#0b0f13';
-    ctx.font = '800 34px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('CHEMWORKS SUPPLY', 20, 50);
-    ctx.font = '600 20px Consolas, monospace';
-    ctx.fillStyle = '#334155';
-    ctx.fillText('DELIVERY CRATE · LAB STOCK', 20, 82);
-    ctx.strokeStyle = '#0b0f13';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(20, 100, w - 40, 78);
-    ctx.fillStyle = '#0b0f13';
-    ctx.font = '700 22px Consolas, monospace';
-    const line = String(text || 'LAB SUPPLIES').slice(0, 30);
-    ctx.fillText(line, 32, 132);
-    ctx.font = '600 16px Consolas, monospace';
-    ctx.fillStyle = '#475569';
-    ctx.fillText(`ORDER ${delivery?.id || '—'}`, 32, 162);
+    ctx.fillStyle = '#12338a';
+    ctx.fillRect(0, 0, w, 62);
+    drawMark(ctx, 38, 37, 42, '#ffffff');
+    drawWord(ctx, 76, 43, 23, '#ffffff');
+    ctx.fillStyle = '#4d6072';
+    ctx.font = '600 16px Inter, sans-serif';
+    ctx.fillText('Lab delivery', 20, 90);
+    ctx.fillStyle = '#12263a';
+    ctx.font = '700 25px Inter, sans-serif';
+    wrapLines(ctx, text || 'Lab supplies', w - 40, 2).forEach((line, i) => ctx.fillText(line, 20, 120 + i * 29, w - 40));
+    ctx.fillStyle = '#4d6072';
+    ctx.font = '500 14px "IBM Plex Mono", monospace';
+    ctx.fillText(`ORDER ${delivery?.id || '—'}`, 20, 174);
     // barcode
     let x = 22;
     for (let i = 0; i < 44 && x < w - 24; i++) {
@@ -644,6 +654,15 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
   group.add(boxMesh(w, h, t, cMat, 0, h / 2, -d / 2 + t / 2));
   group.add(boxMesh(t, h, d, cMat, -w / 2 + t / 2, h / 2, 0));
   group.add(boxMesh(t, h, d, cMat, w / 2 - t / 2, h / 2, 0));
+
+  // handling marks on the back and sides
+  for (const [x, z, ry, span] of [[0, -d / 2 - 0.001, Math.PI, w], [w / 2 + 0.001, 0, Math.PI / 2, d], [-w / 2 - 0.001, 0, -Math.PI / 2, d]]) {
+    const pw = Math.min(0.2, span * 0.62);
+    const print = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * 0.375), boxPrintMaterial());
+    print.position.set(x, h * 0.62, z);
+    print.rotation.y = ry;
+    group.add(print);
+  }
 
   // inner floor marker (used for snapping)
   const inner = new THREE.Mesh(sharedBoxGeo(w - 0.03, 0.004, d - 0.03), MAT.cardboardDark);
@@ -677,11 +696,11 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
   mkFlap('x', -1, w * 0.48, d - 0.03);
 
   // tape strip across the top seam (shown when sealed)
-  const tape = boxMesh(0.05, 0.004, d + 0.012, MAT.tape, 0, h + 0.016, 0);
-  tape.visible = false;
+  const tape = boxMesh(0.05, 0.003, d + 0.012, MAT.tape, 0, h + 0.0065, 0);
+  tape.visible = type === 'crate';
   group.add(tape);
-  const tapeSide = boxMesh(0.05, 0.07, 0.003, MAT.tape, 0, h - 0.028, d / 2 + 0.001);
-  tapeSide.visible = false;
+  const tapeSide = boxMesh(0.05, 0.07, 0.003, MAT.tape, 0, h - 0.028, d / 2 + 0.003);
+  tapeSide.visible = type === 'crate';
   group.add(tapeSide);
 
   // label on the front face
@@ -692,7 +711,7 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
       new THREE.PlaneGeometry(Math.min(0.26, w * 0.68), Math.min(0.17, h * 0.66)),
       new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })
     );
-    labelMesh.position.set(-w * 0.08, h * 0.55, d / 2 + 0.008);
+    labelMesh.position.set(0, h * 0.42, d / 2 + 0.002);
     group.add(labelMesh);
   } else {
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, d * 0.42), MAT.paper);
@@ -743,13 +762,13 @@ export function createScreen({ width = 256, height = 160, planeW = 0.24, planeH 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture,
+  // the picture is all emitted light, so lamps in the room do not wash it out
+  const material = new THREE.MeshLambertMaterial({
+    color: 0x000000,
     emissive: 0xffffff,
     emissiveMap: texture,
-    emissiveIntensity: 0.55,
-    roughness: 0.35,
-    metalness: 0.1,
+    emissiveIntensity: 0.85,
+    toneMapped: false,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), material);
   let lastKey = '';

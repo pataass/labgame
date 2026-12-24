@@ -1,5 +1,6 @@
 import { CONTRACT_ORDER } from '../data/contracts.js';
 import { clockLabel, formatMoney } from '../state.js';
+import { markSvg, wordSvg } from './logo.js';
 import { listSaves, copySave, deleteSave, writeSave } from '../saves.js';
 
 const esc = (s) =>
@@ -26,7 +27,7 @@ export function createStartScreen(game, actions) {
     saves = listSaves();
     const last = saves.find((s) => s.state);
     root.innerHTML = `<div class="start-head">
-        <h1>Chemworks</h1>
+        <h1>${markSvg('start-mark', '#fff')}${wordSvg()}</h1>
         ${last
           ? `<button class="start-go" data-start="play" data-key="${esc(last.key)}"><b>Continue</b><span>${esc(last.state.name)}. ${esc(progress(last.state))}</span></button>`
           : '<p>Start your first lab. It is saved as you play.</p>'}

@@ -14,6 +14,7 @@
   --cobalt-deep: #12338a;
   --cobalt-wash: #e3e9f8;
   --endpoint: #b8156a;
+  --violet: #5a2bc4;
   --green: #17693a;
   --red: #b3261e;
   --sans: 'Inter', system-ui, -apple-system, sans-serif;
@@ -39,10 +40,14 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- Side rail ---------- */
 #rail {
   display: flex; flex-direction: column; min-width: 0; overflow: hidden auto;
-  background: var(--cobalt-deep); color: #fff;
+  background: linear-gradient(172deg, var(--cobalt-deep) 12%, #3a2bab 58%, #8a2399); color: #fff;
   padding: 20px 12px 14px;
 }
-.brand { padding: 0 10px 20px; font-size: 21px; font-weight: 750; letter-spacing: -0.02em; }
+.brand { padding: 0 8px 20px; }
+#brand-logo { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+#brand-logo .logo-mark { flex: none; width: 34px; }
+#brand-logo .logo-word { min-width: 0; flex: 1; }
+.logo-mark, .logo-word { display: block; }
 #tabs { display: flex; flex-direction: column; gap: 2px; }
 .tab {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -61,7 +66,7 @@ button, input, select { font: inherit; color: inherit; }
 .stat-value { font-weight: 600; white-space: nowrap; }
 .stat.lead { display: block; margin-bottom: 6px; }
 .stat.lead .stat-value { display: block; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
-#lab-name { margin-top: 2px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #c0cef2; overflow-wrap: anywhere; }
+#lab-name { padding: 0 2px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #c0cef2; overflow-wrap: anywhere; }
 #rail .btn { background: transparent; border-color: rgba(255, 255, 255, 0.4); color: #fff; }
 #rail .btn:hover { background: rgba(255, 255, 255, 0.12); }
 #rail .btn + .btn { margin-top: 8px; }
@@ -77,8 +82,10 @@ body.at-start #start {
   position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--start-w);
   display: flex; flex-direction: column; background: var(--porcelain);
 }
-.start-head { padding: 44px 32px 32px; background: var(--cobalt-deep); color: #fff; }
-.start-head h1 { margin: 0 0 22px; font-size: 48px; font-weight: 750; letter-spacing: -0.035em; line-height: 1; }
+.start-head { padding: 40px 32px 32px; background: linear-gradient(118deg, var(--cobalt-deep), var(--violet) 55%, #c0267e); color: #fff; }
+.start-head h1 { display: flex; align-items: center; gap: 18px; margin: 0 0 30px; }
+.start-head .logo-mark { flex: none; width: 84px; }
+.start-head .logo-word { min-width: 0; flex: 1; }
 .start-head p { margin: 0; color: #d5dff7; }
 .start-head :focus-visible { outline-color: #fff; }
 .start-go, .start-new button {

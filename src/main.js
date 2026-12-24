@@ -22,6 +22,7 @@ import { createInventoryUI } from './ui/inventory.js';
 import { createContractsUI } from './ui/contracts.js';
 import { createLabelerUI } from './ui/labeler.js';
 import { createStartScreen } from './ui/start.js';
+import { markSvg, wordSvg } from './ui/logo.js';
 import { createStations } from './scene/stations.js';
 import { FirstPersonController } from './scene/firstPerson.js';
 
@@ -37,9 +38,15 @@ const badgeDeliveries = $('badge-deliveries');
 const badgeContracts = $('badge-contracts');
 const elTabs = $('tabs');
 const toastsEl = $('toasts');
+$('brand-logo').innerHTML = markSvg('rail-mark', '#fff') + wordSvg();
 
 /* ---------------- core objects ---------------- */
 const game = new Game(createInitialState());
+// labels and screens in the scene are drawn on canvases, which need the fonts first
+await Promise.race([
+  Promise.all(['400 16px Inter', '600 16px Inter', '500 16px "IBM Plex Mono"'].map((f) => document.fonts.load(f))).catch(() => {}),
+  new Promise((done) => setTimeout(done, 1500)),
+]);
 const lab = new LabScene($('canvas-wrap'));
 
 let benchPanel = null;

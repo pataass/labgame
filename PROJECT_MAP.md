@@ -33,7 +33,7 @@ C:\games\labgame\
 │   │   ├── ghs/            # GHS pictograms (SVG)
 │   │   ├── brands/         # [gitignored] Optional real logos, <brand>.svg
 │   │   ├── fonts/          # Inter and IBM Plex Mono (SIL OFL), bundled so the game works offline
-│   │   └── textures/       # logos/ (stand-in brand marks), badges/ (supplier terminal)
+│   │   └── textures/       # logos/ (stand-in brand marks)
 │   ├── data/
 │   │   ├── glassDims.js    # All real-world dimensions in mm: MM scale, NS joints, DIMS, mantle NEST, lab JACK travel
 │   │   ├── glassDetails.js # glassDetails(item): data sheet rows for glassware and hardware
@@ -41,8 +41,11 @@ C:\games\labgame\
 │   │   ├── catalog.js      # ITEMS incl. purity grades (family/grade/assay), makers of the same piece (MAKES), suppliers + in-game SKUs, GHS, PRODUCTS, REAGENT_COMPOSITION
 │   │   └── contracts.js    # CONTRACTS (c1–c5), prerequisites, rewards, deadlines, availableContracts(), contractRequirements()
 │   ├── scene/
-│   │   ├── labScene.js     # Three.js renderer, room, lights, glassStudio() environment, surfaces, orbit controls, frame loop
-│   │   ├── glassware.js    # Procedural glassware: joints, vesselModel() profiles + volume table, clear glass, prints, mantle, burette, jack
+│   │   ├── labScene.js     # Three.js renderer, lights, glassStudio() environment, surfaces, orbit controls, frame loop
+│   │   ├── room.js         # buildRoom(): walls, floor, ceiling, benches, cupboards, door, reagent shelf, floor markings; registers surfaces and colliders
+│   │   ├── sign.js         # buildSign(): neon wall sign with the ball-and-stick molecule, shapes from ui/logo.js
+│   │   ├── modelKit.js     # Kit: box/cyl/lathe/prism/tube parts merged into one mesh per material; buildInto(), addModel() (cached)
+│   │   ├── glassware.js    # Procedural glassware: joints, vesselModel() profiles + volume table, clear glass, prints; also mantle, burette, retort stand, clamp, jack
 │   │   ├── brandLogos.js   # Logo lookup (assets/brands first, then textures/logos), loadLogoInk(), brandPlate() nameplates
 │   │   ├── rig.js          # Pose solver: same pose for a set of joints in any snapping order; vessels upright
 │   │   ├── clamping.js     # Retort stand + clamp rules: grip zones, reach, clamp state and pose
@@ -104,6 +107,9 @@ sim/chemistry.js ─────► src/main.js, src/state.js, scene/glassware.j
 scene/seating.js ─────► scene/apparatus.js, firstPerson.js, glassware.js, src/state.js
 scene/rig.js ─────────► scene/apparatus.js
 scene/brandLogos.js ──► scene/glassware.js, stations.js
+scene/modelKit.js ────► scene/room.js, sign.js, stations.js, glassware.js, labVisuals.js
+ui/logo.js ───────────► scene/sign.js, stations.js, labVisuals.js, ui/start.js, src/main.js
+scene/room.js ────────► scene/labScene.js (room.js builds the sign)
 scene/glassware.js ───► scene/apparatus.js, firstPerson.js, labScene.js, stations.js
 scene/apparatus.js ───► scene/firstPerson.js (canMate, needsAdapter), src/main.js
 scene/labVisuals.js ──► scene/labScene.js, firstPerson.js, stations.js
@@ -140,7 +146,8 @@ npm run preview      # serve dist/ http://localhost:4173
 - New contract → add entry to `CONTRACTS` in `contracts.js` (product spec, hazards, deadline, reward, unlock chain).
 - New reagent or grade → add to `ITEMS` + `REAGENT_COMPOSITION` + `LISTING` in `catalog.js` (grades share a `family`; the item whose id equals the family is the default); `addReagent()` in `chemistry.js` applies composition per unit.
 - New UI view → add tab/button in `index.html`, view section, factory in `src/ui/*.js`, wire in `main.js` (`switchTab`, `ui.*`, `ctx`).
-- New 3D station/prop → `stations.js` (uses `labVisuals.js` helpers).
+- New 3D station/prop → `stations.js`; build the model with `modelKit.js` and the `MAT` materials in `labVisuals.js`. Furniture and fixtures → `room.js`.
+- Logo, lettering or brand gradient → `ui/logo.js`; the menus, the terminal, labels and the wall sign all draw from it. `desktop/icon.png`, `desktop/splash.bmp` and the favicon in `index.html` are pictures of it and have to be redone by hand.
 - Simulation rules (boiling, distillation rate, overpressure, pH, titration, shipment validation) → `chemistry.js` (`ChemistrySim.tick`, `validateShipment`).
 - Distilled-in-lab rule (contracts #1 and #5) → `chemistry.js` tracks it in the contents; bottles from old saves without the field still count.
 - Save format / clock / contract completion → `state.js` (`Game` class). List of labs → `saves.js`.

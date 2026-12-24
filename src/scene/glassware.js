@@ -10,6 +10,8 @@ import { ARM_SLOPE_DEG, baseId, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../da
 import { analyzeContents } from '../sim/chemistry.js';
 import { brandPlate, loadLogoInk } from './brandLogos.js';
 import { REACH, STAND } from './clamping.js';
+import { MAT } from './labVisuals.js';
+import { addModel, latheGeometry } from './modelKit.js';
 import { JACK_REST } from './seating.js';
 
 const ARM = THREE.MathUtils.degToRad(ARM_SLOPE_DEG);
@@ -62,11 +64,10 @@ export const MATERIALS = {
     depthWrite: false,
     side: THREE.DoubleSide,
   }),
-  metal: new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.32, metalness: 0.9 }),
-  darkMetal: new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.48, metalness: 0.65 }),
-  black: new THREE.MeshStandardMaterial({ color: 0x0d1116, roughness: 0.7, metalness: 0.2 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.9, metalness: 0.0 }),
-  brass: new THREE.MeshStandardMaterial({ color: 0xb07a2c, roughness: 0.35, metalness: 0.9 }),
+  castIron: new THREE.MeshStandardMaterial({ color: 0x3a4652, roughness: 0.62, metalness: 0.25 }), // hammered paint
+  zinc: new THREE.MeshStandardMaterial({ color: 0x8d979f, roughness: 0.42, metalness: 0.85 }), // die-cast clamp parts
+  vinyl: new THREE.MeshStandardMaterial({ color: 0x1b46b4, roughness: 0.75, metalness: 0 }), // dipped clamp jaws
   bubble: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
 };
 MATERIALS.glass.userData.seeThrough = true;
@@ -876,28 +877,57 @@ function buildStopper(def) {
 /*  Hardware                                                           */
 /* ------------------------------------------------------------------ */
 
-function tubeBetween(p1, p2, radius, mat, radial = 20) {
-  const dir = new THREE.Vector3().subVectors(p2, p1);
-  const len = dir.length();
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, radial, 1, false), mat);
-  mesh.position.copy(p1).add(p2).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  return mesh;
-}
-
-function box(w, h, d, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  return m;
-}
-
-function nameplate(group, brand, title, sub, w, x, y, z) {
-  const map = brandPlate(brand, title, sub);
-  const mat = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.5, metalness: 0.2 });
+function nameplate(group, brand, title, sub, w, x, y, z, ink) {
+  const map = brandPlate(brand, title, sub, ink);
+  const mat = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.5 });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.6), mat);
   mesh.position.set(x, y, z);
   group.add(mesh);
   return mesh;
+}
+
+/** Woven glass-fibre heating cloth with the heating wire stitched through it. */
+let clothMaps = null;
+function heatingCloth() {
+  if (clothMaps) return clothMaps;
+  const canvas = (draw) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    draw(c.getContext('2d'));
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.repeat.set(4, 1);
+    return t;
+  };
+  const wires = (ctx) => {
+    for (let y = 24; y < 512; y += 44) {
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 8) ctx.lineTo(x, y + Math.sin((x / 64) * Math.PI) * 9);
+      ctx.stroke();
+    }
+  };
+  clothMaps = {
+    map: canvas((ctx) => {
+      ctx.fillStyle = '#d9d2c4';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 512; y += 8) for (let x = 0; x < 512; x += 8) {
+        ctx.fillStyle = (x + y) % 16 ? 'rgba(80,66,48,0.36)' : 'rgba(255,250,240,0.4)';
+        ctx.fillRect(x, y, 7, 7);
+      }
+      ctx.strokeStyle = 'rgba(60,40,24,0.7)';
+      ctx.lineWidth = 5;
+      wires(ctx);
+    }),
+    emissiveMap: canvas((ctx) => {
+      ctx.fillStyle = '#4a3a30';
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      wires(ctx);
+    }),
+  };
+  return clothMaps;
 }
 
 /** Heating mantle on a support stand, high enough for a full-size receiver to hang beside it. */
@@ -908,25 +938,45 @@ function buildMantle(def) {
   const R = 0.32;
   const rimR = NEST.rimRadius * MM;
   const nestR = NEST.radius * MM;
-  // stand: base plate, three legs, top plate
-  group.add(new THREE.Mesh(cached('mantle:plate', () => new THREE.CylinderGeometry(0.31, 0.33, 0.02, 40).translate(0, 0.022, 0)), MATERIALS.darkMetal));
-  group.add(new THREE.Mesh(cached('mantle:top', () => new THREE.CylinderGeometry(0.31, 0.31, 0.018, 40).translate(0, bodyBase - 0.009, 0)), MATERIALS.metal));
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
-    const x = Math.cos(a) * 0.25;
-    const z = Math.sin(a) * 0.25;
-    group.add(tubeBetween(new THREE.Vector3(x, 0.03, z), new THREE.Vector3(x, bodyBase - 0.015, z), 0.016, MATERIALS.metal, 14));
-    group.add(box(0.05, 0.012, 0.05, MATERIALS.rubber, x * 1.05, 0.006, z * 1.05));
-  }
-  const shellGeo = cached('mantle:body', () => new THREE.LatheGeometry([
-    [0.001, bodyBase], [R - 0.012, bodyBase], [R, bodyBase + 0.012], [R, rimY - 0.05], [R - 0.012, rimY - 0.014], [R - 0.045, rimY], [rimR + 0.02, rimY], [rimR + 0.004, rimY - 0.004],
-  ].map(([r, y]) => new THREE.Vector2(r, y)), 56));
-  group.add(new THREE.Mesh(shellGeo, MATERIALS.darkMetal));
-  const ring = new THREE.Mesh(cached('mantle:ring', () => new THREE.TorusGeometry(R - 0.028, 0.012, 10, 56).rotateX(Math.PI / 2)), MATERIALS.metal);
-  ring.position.y = rimY - 0.006;
-  group.add(ring);
-  // heating fabric: the cup itself
-  const glowMat = new THREE.MeshStandardMaterial({ color: 0x2a1608, emissive: 0xf59e0b, emissiveIntensity: 0.05, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const py = bodyBase + 0.135; // control panel
+  const face = R + 0.032;
+  addModel(group, 'mantle', (k) => {
+    // stand: weighted base, three legs, tray
+    k.lathe(MAT.graphite, [[0, 0.006], [0.312, 0.006], [0.33, 0.012], [0.332, 0.02], [0.32, 0.03], [0.05, 0.036], [0, 0.036]], { seg: 64 });
+    k.lathe(MAT.steel, [[0, bodyBase - 0.022], [0.285, bodyBase - 0.022], [0.302, bodyBase - 0.016], [0.302, bodyBase - 0.004], [0, bodyBase - 0.004]], { seg: 64 });
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+      const [x, z] = [Math.cos(a) * 0.25, Math.sin(a) * 0.25];
+      k.cyl(MAT.steel, 0.015, 0.015, bodyBase - 0.045, x, bodyBase / 2 + 0.006, z, { seg: 20 });
+      k.cyl(MAT.graphite, 0.022, 0.026, 0.02, x, 0.04, z, { seg: 20 });
+      k.cyl(MATERIALS.rubber, 0.028, 0.03, 0.01, x * 1.12, 0.005, z * 1.12, { seg: 20 });
+    }
+    k.cyl(MAT.steel, 0.007, 0.007, 0.43, 0, 0.13, 0.125, { axis: 'x', seg: 12 });
+    // enamelled housing with a cobalt band, vents and a steel rim
+    k.lathe(MAT.enamel, [[0.001, bodyBase], [R - 0.02, bodyBase], [R - 0.004, bodyBase + 0.008], [R, bodyBase + 0.022], [R, rimY - 0.075]], { seg: 72 });
+    k.lathe(MAT.cobalt, [[R, rimY - 0.076], [R + 0.003, rimY - 0.074], [R + 0.003, rimY - 0.052], [R, rimY - 0.05]], { seg: 72 });
+    k.lathe(MAT.enamel, [[R, rimY - 0.051], ...Array.from({ length: 11 }, (_, i) => [R - 0.045 + 0.045 * Math.cos((i / 10) * Math.PI / 2), rimY - 0.046 + 0.046 * Math.sin((i / 10) * Math.PI / 2)])], { seg: 72 });
+    k.lathe(MAT.steel, [[R - 0.044, rimY - 0.004], [R - 0.046, rimY], [rimR + 0.012, rimY], [rimR + 0.002, rimY - 0.005], [rimR + 0.002, rimY - 0.03]], { seg: 72 });
+    for (let i = 0; i < 44; i++) {
+      const a = (i / 44) * Math.PI * 2;
+      if (Math.cos(a) > 0.72) continue; // behind the panel
+      k.box(MAT.graphite, 0.011, 0.05, 0.004, Math.sin(a) * R, bodyBase + 0.055, Math.cos(a) * R, { r: 0.002, ry: a });
+    }
+    // control panel: dial with a printed scale, rocker switch, mains cable at the back
+    k.box(MAT.graphite, 0.37, 0.16, 0.08, 0, py, R - 0.01, { r: 0.012 });
+    k.lathe(MAT.steel, [[0.041, 0], [0.041, 0.004], [0.036, 0.006]], { x: -0.112, y: py, z: face - 0.002, rx: Math.PI / 2 });
+    k.lathe(MAT.enamel, [[0.034, 0], [0.034, 0.006], [0.028, 0.01], [0.026, 0.034], [0.023, 0.038], [0, 0.038]], { x: -0.112, y: py, z: face - 0.002, rx: Math.PI / 2 });
+    k.box(MAT.cobalt, 0.006, 0.024, 0.004, -0.112, py + 0.012, face + 0.036, { r: 0.001 });
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * (1.25 - i * 0.15);
+      k.box(MAT.paper, i % 5 ? 0.007 : 0.011, 0.0026, 0.001, -0.112 + Math.cos(a) * 0.053, py + Math.sin(a) * 0.053, face - 0.0018, { r: 0, rz: a });
+    }
+    k.box(MATERIALS.rubber, 0.034, 0.05, 0.008, 0.147, py - 0.022, face, { r: 0.003 });
+    k.box(MAT.cobalt, 0.024, 0.04, 0.008, 0.147, py - 0.022, face + 0.004, { r: 0.003, rx: 0.14 });
+    k.cyl(MATERIALS.rubber, 0.014, 0.014, 0.03, 0.1, bodyBase + 0.04, -R - 0.002, { axis: 'z', seg: 16 });
+  });
+  // heating cloth: the cup itself
+  const glowMat = new THREE.MeshStandardMaterial({ ...heatingCloth(), color: 0x2a1608, emissive: 0xff7a1c, emissiveIntensity: 0.05, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   const cup = cached('mantle:cup', () => {
     const pts = [];
     const cy = NEST.bottom * MM + nestR;
@@ -938,33 +988,29 @@ function buildMantle(def) {
     return new THREE.LatheGeometry(pts, 48);
   });
   group.add(new THREE.Mesh(cup, glowMat));
-  // control panel on the front
-  const py = bodyBase + 0.13;
-  group.add(box(0.34, 0.15, 0.06, MATERIALS.black, 0, py, R - 0.005));
-  const face = R + 0.026;
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.035, 24), MATERIALS.brass);
-  knob.rotation.x = Math.PI / 2;
-  knob.position.set(-0.115, py, face + 0.016);
-  group.add(knob);
-  const ledMat = new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xf59e0b, emissiveIntensity: 0.0 });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), ledMat);
-  led.position.set(0.145, py + 0.045, face);
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x4a1c08, emissive: 0xff7a1c, emissiveIntensity: 0.0 });
+  const led = new THREE.Mesh(cached('mantle:led', () => new THREE.SphereGeometry(0.0085, 16, 12)), ledMat);
+  led.position.set(0.147, py + 0.044, face - 0.001);
   group.add(led);
-  nameplate(group, def.brand, 'HEATING MANTLE', '450 °C MAX · 230 V', 0.18, 0.025, py, face + 0.002);
+  nameplate(group, def.brand, 'Heating mantle', '450 °C, 230 V', 0.17, 0.026, py, face - 0.0008);
   return { group, ports: [], glowMat, ledMat };
 }
 
 /** Burette on its stand. Shortened to fit the room: a real 50 mL burette would be 4 units tall. */
 function buildBurette(def) {
   const group = new THREE.Group();
-  group.add(box(0.3, 0.028, 0.22, MATERIALS.darkMetal, 0, 0.014, 0));
-  group.add(box(0.28, 0.006, 0.2, MATERIALS.rubber, 0, 0.001, 0));
-  group.add(tubeBetween(new THREE.Vector3(-0.105, 0.028, -0.04), new THREE.Vector3(-0.105, 1.08, -0.04), 0.013, MATERIALS.metal, 14));
-  group.add(tubeBetween(new THREE.Vector3(-0.105, 0.98, -0.04), new THREE.Vector3(0.0, 0.98, -0.035), 0.011, MATERIALS.metal, 12));
-  const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 24), MATERIALS.metal);
-  clamp.position.set(0, 0.98, 0);
-  clamp.rotation.x = Math.PI / 2;
-  group.add(clamp);
+  addModel(group, 'burette:stand', (k) => {
+    k.box(MATERIALS.castIron, 0.3, 0.025, 0.22, 0, 0.0155, 0, { r: 0.008 });
+    for (const x of [-0.12, 0.12]) for (const z of [-0.08, 0.08]) k.cyl(MATERIALS.rubber, 0.014, 0.016, 0.006, x, 0.003, z, { seg: 16 });
+    k.cyl(MAT.steel, 0.022, 0.026, 0.016, -0.105, 0.034, -0.04);
+    k.cyl(MAT.steel, 0.012, 0.012, 1.05, -0.105, 0.555, -0.04, { seg: 20 });
+    // holder: boss on the rod, arm and a sprung ring around the tube
+    k.box(MATERIALS.zinc, 0.045, 0.05, 0.045, -0.105, 0.98, -0.04, { r: 0.008 });
+    k.cyl(MAT.steel, 0.007, 0.007, 0.03, -0.105, 0.98, -0.075, { axis: 'z', seg: 12 });
+    k.box(MAT.steel, 0.012, 0.03, 0.006, -0.105, 0.98, -0.092, { r: 0.002 });
+    k.cyl(MAT.steel, 0.008, 0.008, 0.055, -0.06, 0.98, -0.03, { axis: 'x', seg: 14 });
+    k.add(MATERIALS.zinc, latheGeometry([[0.032, -0.012], [0.038, -0.012], [0.038, 0.012], [0.032, 0.012], [0.032, -0.012]], 36, 0.5, 5.3), { y: 0.98 });
+  });
   addGlass(group, 'burette:tube', () => shell(turned([[1.6, 36], [2.4, 46], [2.8, 50], [5.4, 58], [6, 62], [6, 203], [6.4, 206], [10.5, 216], [11, 218]]), 1), 36);
   const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 20), MATERIALS.frost);
   valve.position.y = 0.272;
@@ -973,7 +1019,9 @@ function buildBurette(def) {
   handle.rotation.x = Math.PI / 2;
   handle.position.set(0, 0.272, 0.02);
   group.add(handle);
-  group.add(box(0.075, 0.022, 0.014, MATERIALS.rubber, 0, 0.272, 0.085));
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.022, 0.014), MATERIALS.rubber);
+  lever.position.set(0, 0.272, 0.085);
+  group.add(lever);
   // 0 at the top, 50 at the stopcock; the bore is cylindrical, so the scale is linear
   const yOf = (mL) => 60 + (144 * (50 - mL)) / 50;
   addPrint(group, 'burette:scale', 15, 150, tubeSurface(6, 132), (ctx) => {
@@ -1006,43 +1054,66 @@ function buildBurette(def) {
 
 function buildRetortStand(def) {
   const group = new THREE.Group();
-  group.add(box(0.52, 0.04, 0.34, MATERIALS.darkMetal, 0, 0.02, 0));
-  group.add(tubeBetween(new THREE.Vector3(0, 0.04, STAND.rodZ), new THREE.Vector3(0, STAND.rodTop, STAND.rodZ), 0.02, MATERIALS.metal, 16));
-  nameplate(group, def.brand, 'RETORT STAND', '60 CM ROD', 0.18, 0, 0.0415, 0.07).rotation.x = -Math.PI / 2;
+  const { rodZ, rodTop } = STAND;
+  addModel(group, 'retort-stand', (k) => {
+    // cast base: a plate with a raised rim, and a boss for the rod
+    k.box(MATERIALS.castIron, 0.52, 0.028, 0.34, 0, 0.02, 0, { r: 0.012 });
+    k.box(MATERIALS.castIron, 0.46, 0.012, 0.28, 0, 0.034, 0, { r: 0.006 });
+    for (const x of [-0.215, 0.215]) for (const z of [-0.125, 0.125]) k.cyl(MATERIALS.rubber, 0.022, 0.026, 0.01, x, 0.005, z, { seg: 20 });
+    k.lathe(MATERIALS.castIron, [[0.05, 0.036], [0.044, 0.05], [0.034, 0.066], [0.03, 0.07], [0, 0.07]], { z: rodZ });
+    k.cyl(MAT.steel, 0.031, 0.031, 0.014, 0, 0.077, rodZ, { seg: 6 });
+    k.cyl(MAT.steel, 0.02, 0.02, rodTop - 0.06, 0, (rodTop + 0.06) / 2 - 0.006, rodZ, { seg: 32 });
+    k.lathe(MAT.cobalt, [[0.0205, rodTop - 0.03], [0.023, rodTop - 0.028], [0.023, rodTop - 0.008], [0.015, rodTop], [0, rodTop]], { z: rodZ, seg: 28 });
+  });
+  nameplate(group, def.brand, 'Retort stand', '60 cm rod', 0.17, 0, 0.0406, 0.055).rotation.x = -Math.PI / 2;
   return { group, ports: [] };
 }
 
 /** Clamp: the boss head at the origin sits on the rod, the arm runs along +X to the jaw. */
 function buildClamp() {
   const group = new THREE.Group();
-  group.add(box(0.07, 0.08, 0.075, MATERIALS.black));
-  const screw = (x, z, turned) => {
-    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 12), MATERIALS.brass);
-    if (turned) s.rotation.x = Math.PI / 2;
-    s.position.set(x, turned ? 0 : 0.055, z);
-    group.add(s);
-  };
-  screw(0, 0.055, true);
-  screw(0.024, 0, false);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 12), MATERIALS.metal);
+  addModel(group, 'clamp:boss', (k) => {
+    // body with an open throat around the rod, and a second one for the arm
+    k.box(MATERIALS.zinc, 0.024, 0.08, 0.078, -0.033, 0, 0, { r: 0.008 });
+    k.box(MATERIALS.zinc, 0.068, 0.08, 0.022, -0.008, 0, -0.031, { r: 0.008 });
+    k.box(MATERIALS.zinc, 0.03, 0.08, 0.078, 0.036, 0, 0, { r: 0.008 });
+    // wing screws: one on the rod, one on the arm
+    k.cyl(MAT.steel, 0.009, 0.009, 0.046, 0, 0, 0.042, { axis: 'z', seg: 16 });
+    k.cyl(MAT.steel, 0.014, 0.014, 0.012, 0, 0, 0.066, { axis: 'z', seg: 20 });
+    k.box(MAT.steel, 0.052, 0.018, 0.007, 0, 0, 0.074, { r: 0.0034, rz: 0.5 });
+    k.cyl(MAT.steel, 0.009, 0.009, 0.03, 0.036, 0.05, 0, { seg: 16 });
+    k.cyl(MAT.steel, 0.014, 0.014, 0.012, 0.036, 0.066, 0, { seg: 20 });
+    k.box(MAT.steel, 0.052, 0.007, 0.018, 0.036, 0.074, 0, { r: 0.0034, ry: 0.7 });
+  });
+  const arm = new THREE.Mesh(cached('clamp:arm', () => new THREE.CylinderGeometry(0.0115, 0.0115, 1, 20)), MAT.steel);
   arm.rotation.z = Math.PI / 2;
+  const wrist = new THREE.Group(); // hinge between arm and jaw, with the screw that closes the fingers
+  addModel(wrist, 'clamp:wrist', (k) => {
+    k.cyl(MATERIALS.zinc, 0.017, 0.017, 0.04, -0.03, 0, 0, { axis: 'x', seg: 20 });
+    k.box(MATERIALS.zinc, 0.026, 0.034, 0.05, -0.004, 0, 0, { r: 0.008 });
+    k.cyl(MAT.steel, 0.006, 0.006, 0.075, -0.004, 0, 0.01, { axis: 'z', seg: 12 });
+    k.box(MAT.steel, 0.008, 0.032, 0.006, -0.004, 0, 0.05, { r: 0.003 });
+  });
   const jaw = new THREE.Group();
-  const steel = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.metal);
-  const pad = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.rubber);
+  const steel = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.zinc);
+  const pad = new THREE.Mesh(new THREE.BufferGeometry(), MATERIALS.vinyl);
   jaw.add(steel, pad);
-  group.add(arm, jaw);
-  // an open ring around the glass, with the gap facing away from the arm
-  const ring = (r, tube) => cached(`jaw:${r.toFixed(4)}:${tube}`, () => {
-    const arc = Math.PI * 1.55;
-    return new THREE.TorusGeometry(r, tube, 8, 32, arc).rotateZ(Math.PI - arc / 2).rotateX(Math.PI / 2);
+  group.add(arm, wrist, jaw);
+  // two curved fingers, open on the side facing away from the arm
+  const fingers = (inner, outer, h, from, to) => cached(`jaw:${inner.toFixed(4)}:${h}`, () => {
+    const c = Math.min(0.003, (outer - inner) / 3);
+    const section = [[inner, -h + c], [inner + c, -h], [outer - c, -h], [outer, -h + c], [outer, h - c], [outer - c, h], [inner + c, h], [inner, h - c], [inner, -h + c]];
+    const back = -Math.PI / 2; // lathe angle that points along -X
+    return mergeGeometries([[back + from, to - from], [back - to, to - from]].map(([start, span]) => latheGeometry(section, 18, start, span)));
   });
   const up = new THREE.Vector3(0, 1, 0);
   const poseArm = ({ reach, radius, axis }) => {
-    steel.geometry = ring(radius + 0.018, 0.011);
-    pad.geometry = ring(radius + 0.006, 0.007);
+    steel.geometry = fingers(radius + 0.0085, radius + 0.0165, 0.0125, 0.02, 2.3);
+    pad.geometry = fingers(radius + 0.0005, radius + 0.009, 0.017, 0.3, 2.38);
     jaw.position.x = reach;
     jaw.quaternion.setFromUnitVectors(up, axis);
     const length = Math.max(0.02, reach - radius - 0.018);
+    wrist.position.x = length;
     arm.scale.y = length;
     arm.position.x = length / 2;
   };
@@ -1053,30 +1124,48 @@ function buildClamp() {
 /** Scissor lab jack; setHeight moves the platform. */
 function buildLabJack(def) {
   const group = new THREE.Group();
-  group.add(box(0.36, 0.025, 0.3, MATERIALS.darkMetal, 0, 0.0125, 0));
-  const plate = box(0.36, 0.025, 0.3, MATERIALS.metal);
-  const mat = box(0.34, 0.006, 0.28, MATERIALS.rubber);
-  group.add(plate, mat);
+  addModel(group, 'jack:base', (k) => {
+    k.box(MAT.enamel, 0.36, 0.018, 0.3, 0, 0.014, 0, { r: 0.006 });
+    for (const x of [-0.15, 0.15]) for (const z of [-0.12, 0.12]) k.cyl(MATERIALS.rubber, 0.016, 0.018, 0.006, x, 0.003, z, { seg: 16 });
+    for (const z of [-0.138, 0.138]) k.box(MAT.enamel, 0.34, 0.036, 0.008, 0, 0.036, z, { r: 0.003 });
+  });
+  const plate = new THREE.Group();
+  addModel(plate, 'jack:plate', (k) => {
+    k.box(MAT.enamel, 0.36, 0.019, 0.3, 0, 0, 0, { r: 0.006 });
+    k.box(MATERIALS.rubber, 0.335, 0.006, 0.275, 0, 0.0125, 0, { r: 0.002 });
+    for (const z of [-0.138, 0.138]) k.box(MAT.enamel, 0.34, 0.03, 0.008, 0, -0.018, z, { r: 0.003 });
+  });
+  group.add(plate);
   const STAGES = 5;
   const bars = [];
+  const pins = [];
+  const barGeo = cached('jack:bar', () => new THREE.BoxGeometry(1, 0.02, 0.006));
+  const pinGeo = cached('jack:pin', () => new THREE.CylinderGeometry(0.0075, 0.0075, 0.268, 14).rotateX(Math.PI / 2));
+  const addPart = (geo, mat, z = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.z = z;
+    group.add(m);
+    return m;
+  };
   for (let s = 0; s < STAGES; s++) {
-    for (const z of [-0.12, 0.12]) {
-      for (const dir of [1, -1]) {
-        const b = box(1, 0.014, 0.016, MATERIALS.metal, 0, 0, z + dir * 0.009);
-        group.add(b);
-        bars.push({ b, s, dir });
-      }
-    }
+    for (const z of [-0.12, 0.12]) for (const dir of [1, -1]) bars.push({ b: addPart(barGeo, MAT.steel, z + dir * 0.0045), s, dir });
+    pins.push({ m: addPart(pinGeo, MATERIALS.zinc), x: 0, at: s + 0.5 });
   }
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 20), MATERIALS.black);
-  knob.rotation.x = Math.PI / 2;
-  const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 12), MATERIALS.brass);
-  screw.rotation.x = Math.PI / 2;
-  group.add(knob, screw);
-  nameplate(group, def.brand, 'LAB JACK', '45–460 MM LIFT', 0.15, 0.09, 0.055, 0.156);
+  for (let s = 0; s <= STAGES; s++) for (const x of [-1, 1]) pins.push({ m: addPart(pinGeo, MATERIALS.zinc), x, at: s });
+  const knob = new THREE.Group();
+  addModel(knob, 'jack:knob', (k) => {
+    k.cyl(MAT.steel, 0.009, 0.009, 0.32, 0, 0, -0.17, { axis: 'z', seg: 16 });
+    k.cyl(MAT.cobalt, 0.032, 0.034, 0.026, 0, 0, 0, { axis: 'z', seg: 32 });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      k.cyl(MAT.cobalt, 0.0085, 0.0085, 0.026, Math.cos(a) * 0.0295, Math.sin(a) * 0.0295, 0, { axis: 'z', seg: 12 });
+    }
+    k.cyl(MAT.steel, 0.011, 0.011, 0.004, 0, 0, 0.014, { axis: 'z', seg: 16 });
+  });
+  group.add(knob);
+  nameplate(plate, def.brand, 'Lab jack', '45–460 mm', 0.038, 0.13, -0.0205, 0.1425, '#050d16');
   const setHeight = (h) => {
     plate.position.y = h - 0.0155;
-    mat.position.y = h - 0.003;
     // use as many scissor stages as the height needs, so the bars never fold flat or stand upright
     const span = h - 0.053;
     const n = Math.min(STAGES, Math.max(1, Math.ceil(span / 0.42)));
@@ -1085,12 +1174,16 @@ function buildLabJack(def) {
     for (const { b, s, dir } of bars) {
       b.visible = s < n;
       const stage = Math.min(s, n - 1); // spare bars stay inside the jack, hidden behind the top stage
-      b.scale.x = Math.hypot(w, step);
+      b.scale.x = Math.hypot(w, step) + 0.014;
       b.rotation.z = dir * Math.atan2(step, w);
       b.position.y = 0.025 + step * (stage + 0.5);
     }
+    for (const { m, x, at } of pins) {
+      m.visible = at <= n;
+      m.position.x = (x * w) / 2;
+      m.position.y = 0.025 + step * Math.min(at, n);
+    }
     knob.position.set(0, 0.025 + step / 2, 0.18);
-    screw.position.set(0, 0.025 + step / 2, 0.01);
   };
   setHeight(JACK_REST);
   return { group, ports: [], setHeight };
