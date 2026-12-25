@@ -358,8 +358,7 @@ body.sandbox .layout-store { grid-template-columns: 156px minmax(0, 1fr); }
 .hazard-btn:hover { border-color: var(--cobalt); }
 .hazard-btn.on { border-color: var(--cobalt); background: var(--cobalt-wash); box-shadow: inset 0 0 0 1px var(--cobalt); }
 .hazard-name { font-size: 12px; line-height: 1.2; }
-.ghs-diamond { width: 32px; height: 32px; display: grid; place-items: center; transform: rotate(45deg); border: 2px solid #d5212e; background: #fff; }
-.ghs-diamond > span { transform: rotate(-45deg); font-size: 17px; line-height: 1; }
+.ghs-diamond { width: 50px; height: 50px; display: block; }
 .label-preview-wrap { display: flex; justify-content: center; }
 .ghs-label {
   width: 340px; min-height: 440px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
@@ -375,8 +374,7 @@ body.sandbox .layout-store { grid-template-columns: 156px minmax(0, 1fr); }
 .ghs-label .v { font-weight: 700; }
 .ghs-label .lab-hazards { display: flex; flex-wrap: wrap; gap: 16px 22px; min-height: 74px; padding: 10px; }
 .ghs-label .lab-hazard { display: flex; flex-direction: column; align-items: center; gap: 13px; }
-.ghs-label .ghs-diamond { width: 46px; height: 46px; }
-.ghs-label .ghs-diamond > span { font-size: 24px; }
+.ghs-label .ghs-diamond { width: 66px; height: 66px; }
 .ghs-label small, .ghs-label .lab-none, .ghs-label .lab-warn, .ghs-label .lab-foot { font-size: 12px; }
 .ghs-label .lab-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 9px; border-top: 2px solid #0b0f13; }
 

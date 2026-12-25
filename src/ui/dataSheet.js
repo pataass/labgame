@@ -1,10 +1,10 @@
 import { ITEMS, GHS, formatPack } from '../data/catalog.js';
 import CHEM from '../data/chemData.json';
 import { glassDetails } from '../data/glassDetails.js';
+import { ghsUrl } from '../scene/ghsSymbols.js';
 import { formatMoney } from '../state.js';
 
 const STRUCTURES = import.meta.glob('../assets/chem/*.svg', { eager: true, query: '?raw', import: 'default' });
-const PICTOGRAMS = import.meta.glob('../assets/ghs/*.svg', { eager: true, query: '?url', import: 'default' });
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,9 +16,8 @@ function pictograms(codes) {
   if (!codes.length) return '<span class="muted">No pictogram required</span>';
   return codes
     .map((code) => {
-      const url = PICTOGRAMS[`../assets/ghs/${code}.svg`];
       const name = esc(GHS[code]?.name || code);
-      return `<span class="ghs-pic">${url ? `<img src="${url}" alt="" width="44" height="44" />` : ''}<span>${code}<br/>${name}</span></span>`;
+      return `<span class="ghs-pic"><img src="${ghsUrl(code)}" alt="" width="44" height="44" /><span>${code}<br/>${name}</span></span>`;
     })
     .join('');
 }

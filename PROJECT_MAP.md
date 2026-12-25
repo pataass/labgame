@@ -10,7 +10,7 @@ Contract chemistry lab simulator (Vite + Three.js + vanilla JS). Player runs a c
 - **Tests:** `npm test` runs all of them, `npm run test:no-gpu` without drawing (`?nodraw`); `.github/workflows/test.yml` does that on Linux for every pull request. One by one: `npm run build`, `npm run preview`, then the scripts in `scripts/`. Read the output, not only the exit code: `_fptest.mjs` exits 0 even when a step fails. Inspect the PNGs in `scripts/shots/`.
 - **Single writer:** keep one main session for code edits. Side agents stay read-only unless they have their own branch or worktree.
 - **Saves:** never break `chemworks.save.v1` compatibility.
-- **Public repo:** never commit real brand logos (`src/assets/brands/`) or the reference photos (`refs-/`).
+- **Public repo:** never commit real brand logos (`public/brands/`, `src/assets/brands/`) or the reference photos (`refs-/`).
 
 ## 1. File tree
 
@@ -23,6 +23,9 @@ C:\games\labgame\
 ├── README.md               # Gameplay overview + contract table
 ├── PROJECT_MAP.md          # This file
 ├── refs-/                  # [gitignored] Reference photos of the glassware and destilace.jpg
+├── public/
+│   ├── ghs/                # The nine GHS pictograms (SVG)
+│   └── brands/             # [gitignored] Real glass logos in white, made by scripts/fetch-brand-logos.mjs
 ├── src/
 │   ├── main.js             # Bootstrap: Game/LabScene/Apparatus/Sim/UI wiring, frame loop, tab switching
 │   ├── state.js            # Game class: budget, inventory, deliveries, contracts, clock, saving; parseSave() migrates old saves
@@ -30,7 +33,6 @@ C:\games\labgame\
 │   ├── style.css           # White enamel and cobalt theme (#e8eef1, #1b46b4), pink #b8156a for attention; first-person hides rail and panel
 │   ├── assets/
 │   │   ├── chem/           # 2D structures (SVG, generated from PubChem)
-│   │   ├── ghs/            # GHS pictograms (SVG)
 │   │   ├── brands/         # [gitignored] Optional real logos, <brand>.svg
 │   │   ├── fonts/          # Inter and IBM Plex Mono (SIL OFL), bundled so the game works offline
 │   │   └── textures/       # logos/ (stand-in brand marks)
@@ -46,7 +48,7 @@ C:\games\labgame\
 │   │   ├── sign.js         # buildSign(): neon wall sign with the ball-and-stick molecule, shapes from ui/logo.js
 │   │   ├── modelKit.js     # Kit: box/cyl/lathe/prism/tube parts merged into one mesh per material; buildInto(), addModel() (cached)
 │   │   ├── glassware.js    # Procedural glassware: joints, vesselModel() profiles + volume table, clear glass, prints; also mantle, burette, retort stand, clamp, jack
-│   │   ├── brandLogos.js   # Logo lookup (assets/brands first, then textures/logos), loadLogoInk(), brandPlate() nameplates
+│   │   ├── brandLogos.js   # Logo lookup (public/brands, assets/brands, then textures/logos), loadLogoInk(), brandPlate() nameplates
 │   │   ├── rig.js          # Pose solver: same pose for a set of joints in any snapping order; vessels upright
 │   │   ├── clamping.js     # Retort stand + clamp rules: grip zones, reach, clamp state and pose
 │   │   ├── seating.js      # Where a vessel rests on a mantle or lab jack (seatHeight, clampJack)
@@ -55,6 +57,7 @@ C:\games\labgame\
 │   │   ├── labVisuals.js   # Shared visuals: MAT materials, CanvasTextures, boxes/cylinders, bottles, boxes, screens, floor decals
 │   │   ├── firstPerson.js  # FirstPersonController: PointerLockControls, WASD, held item, placement/snap ghosts, pouring
 │   │   ├── controls.js     # Knobs, switches and keys on the machines: hit boxes, click/drag/wheel, tooltip, walk-mode prompt
+│   │   ├── ghsSymbols.js   # GHS pictograms, loaded and rasterised once at startup; drawGhsSymbol(), ghsUrl()
 │   │   └── stations.js     # Physical lab stations: analytical bench, stockroom shelves, supplier terminal, crates, packaging desk, drop-off pad
 │   ├── sim/
 │   │   └── chemistry.js    # ChemistrySim: heating/boiling/distillation path, distilled-in-lab record, overpressure, titration, pH, validateShipment
@@ -73,7 +76,9 @@ C:\games\labgame\
 │   ├── playthrough.mjs     # All five contracts end-to-end incl. persistence after reload
 │   ├── pointertest.mjs     # Real mouse click-select / click-to-snap / drag / deselect test
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
-│   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
+│   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and public/ghs/ SVGs (needs network; the game itself does not)
+│   ├── fetch-brand-logos.mjs # Downloads the real glass logos from Wikimedia Commons and turns them white
+│   ├── labeltest.mjs       # Label printer: pictograms, shared label materials, disposal after shipping
 │   ├── controlstest.mjs    # Every knob, switch and key on the machines, and saves with glassware at the old size
 │   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
 │   ├── benchmodetest.mjs   # Bench mode (Q): enter/leave, build, move and take apart a setup with the mouse
@@ -157,6 +162,7 @@ npm run preview      # serve dist/ http://localhost:4173
 - New reagent or grade → add to `ITEMS` + `REAGENT_COMPOSITION` + `LISTING` in `catalog.js` (grades share a `family`; the item whose id equals the family is the default); `addReagent()` in `chemistry.js` applies composition per unit.
 - New UI view → add tab/button in `index.html`, view section, factory in `src/ui/*.js`, wire in `main.js` (`switchTab`, `ui.*`, `ctx`).
 - New knob or switch → on glassware, return a descriptor in `controls` from its builder and add the action to `_controlActions` in `apparatus.js`; on a station, `addKey`/`addControl` in `stations.js`.
+- Printed labels are shared and reference-counted in `labVisuals.js`: whatever takes a bottle, crate or outline off the scene for good calls `freeVisual()` (`dropVisual()` in `stations.js`).
 - New 3D station/prop → `stations.js`; build the model with `modelKit.js` and the `MAT` materials in `labVisuals.js`. Furniture and fixtures → `room.js`.
 - Logo, lettering or brand gradient → `ui/logo.js`; the menus, the terminal, labels and the wall sign all draw from it. `desktop/icon.png`, `desktop/splash.bmp` and the favicon in `index.html` are pictures of it and have to be redone by hand.
 - Simulation rules (boiling, distillation rate, overpressure, pH, titration, shipment validation) → `chemistry.js` (`ChemistrySim.tick`, `validateShipment`).

@@ -1,4 +1,5 @@
 import { GHS, PRODUCTS } from '../data/catalog.js';
+import { ghsUrl } from '../scene/ghsSymbols.js';
 import { CONTRACTS, CONTRACT_ORDER } from '../data/contracts.js';
 import { analyzeContents } from '../sim/chemistry.js';
 
@@ -29,9 +30,7 @@ function valueSpecFor(analysis) {
 const fieldWord = (spec) => (spec.unit === 'pH' ? 'pH' : spec.field.replace(/ \(.*/, '').toLowerCase());
 
 function diamondHTML(code) {
-  const g = GHS[code];
-  if (!g) return '';
-  return `<span class="ghs-diamond"><span>${g.icon}</span></span>`;
+  return GHS[code] ? `<img class="ghs-diamond" src="${ghsUrl(code)}" alt="" />` : '';
 }
 
 function dateLabel() {

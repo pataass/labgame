@@ -9,15 +9,15 @@
  */
 
 export const GHS = {
-  GHS01: { code: 'GHS01', name: 'Explosive', cs: 'Výbušné', icon: '💥' },
-  GHS02: { code: 'GHS02', name: 'Flammable', cs: 'Hořlavé', icon: '🔥' },
-  GHS03: { code: 'GHS03', name: 'Oxidizing', cs: 'Oxidující', icon: '⭕' },
-  GHS04: { code: 'GHS04', name: 'Compressed gas', cs: 'Plyny pod tlakem', icon: '🛢' },
-  GHS05: { code: 'GHS05', name: 'Corrosive', cs: 'Žíravé', icon: '🧪' },
-  GHS06: { code: 'GHS06', name: 'Acute toxicity', cs: 'Akutně toxické', icon: '☠' },
-  GHS07: { code: 'GHS07', name: 'Irritant', cs: 'Dráždivé', icon: '!' },
-  GHS08: { code: 'GHS08', name: 'Health hazard', cs: 'Nebezpečné pro zdraví', icon: '🫁' },
-  GHS09: { code: 'GHS09', name: 'Environment', cs: 'Nebezpečné pro ŽP', icon: '🌿' },
+  GHS01: { code: 'GHS01', name: 'Explosive', cs: 'Výbušné' },
+  GHS02: { code: 'GHS02', name: 'Flammable', cs: 'Hořlavé' },
+  GHS03: { code: 'GHS03', name: 'Oxidizing', cs: 'Oxidující' },
+  GHS04: { code: 'GHS04', name: 'Compressed gas', cs: 'Plyny pod tlakem' },
+  GHS05: { code: 'GHS05', name: 'Corrosive', cs: 'Žíravé' },
+  GHS06: { code: 'GHS06', name: 'Acute toxicity', cs: 'Akutně toxické' },
+  GHS07: { code: 'GHS07', name: 'Irritant', cs: 'Dráždivé' },
+  GHS08: { code: 'GHS08', name: 'Health hazard', cs: 'Nebezpečné pro zdraví' },
+  GHS09: { code: 'GHS09', name: 'Environment', cs: 'Nebezpečné pro ŽP' },
 };
 
 export const JOINT = {
@@ -99,6 +99,7 @@ const SUPPLIER = {
   ROTH: 'Carl Roth',
   MERCK: 'Merck',
   HONEYWELL: 'Honeywell',
+  BOROSIL: 'Borosil',
 };
 
 /* Brand names for catalog items */
@@ -116,6 +117,7 @@ const BRAND = {
   STUART: 'Stuart',
   BOCHEM: 'Bochem',
   EISCO: 'Eisco',
+  BOROSIL: 'Borosil',
 };
 
 export const ITEMS = {
@@ -692,8 +694,8 @@ for (const [key, list] of Object.entries(LISTING)) {
 const MAKES = {
   rbFlask250: [['DURAN', 'DWK', 33], ['LENZ', 'LENZ', 30]],
   rbFlask500: [['DURAN', 'DWK', 48], ['LENZ', 'LENZ', 45]],
-  erlenmeyer250: [['DURAN', 'DWK', 22], ['PYREX', 'CORNING', 21]],
-  beaker250: [['SIMMAX', 'KAVALIER', 7], ['DURAN', 'DWK', 10], ['KIMBLE', 'DWK', 9]],
+  erlenmeyer250: [['DURAN', 'DWK', 22], ['PYREX', 'CORNING', 21], ['BOROSIL', 'BOROSIL', 17]],
+  beaker250: [['SIMMAX', 'KAVALIER', 7], ['DURAN', 'DWK', 10], ['KIMBLE', 'DWK', 9], ['BOROSIL', 'BOROSIL', 6]],
   stillHead: [['QUICKFIT', 'DWK', 71], ['LENZ', 'LENZ', 66]],
   liebigCondenser: [['QUICKFIT', 'DWK', 79], ['LENZ', 'LENZ', 74]],
   receivingAdapter: [['QUICKFIT', 'DWK', 38], ['LENZ', 'LENZ', 35]],

@@ -19,6 +19,7 @@ import {
   MAT,
   buildReagentBottle,
   buildShippingBottle,
+  freeVisual,
   buildCardboardBox,
   setBoxFlapProgress,
   shortName,
@@ -547,6 +548,7 @@ export class FirstPersonController {
       if (h.wrapper?.parent) h.wrapper.parent.remove(h.wrapper);
       if (h.visual && h.visual.parent === h.wrapper) h.wrapper.remove(h.visual);
       if (h.ghostVisual && h.ghostVisual.parent === this.ghost) this.ghost.remove(h.ghostVisual);
+      if (h.kind === 'shippingBottle' || h.kind === 'reagent') freeVisual(h.visual);
     }
     this.hold = null;
     this.lab.hold = null;
@@ -1542,6 +1544,7 @@ export class FirstPersonController {
     if (this.hold) {
       if (this.hold.wrapper?.parent) this.hold.wrapper.parent.remove(this.hold.wrapper);
       if (this.hold.ghostVisual?.parent === this.ghost) this.ghost.remove(this.hold.ghostVisual);
+      if (this.hold.kind === 'shippingBottle' || this.hold.kind === 'reagent') freeVisual(this.hold.visual);
     }
     this.hold = null;
     this.lab.hold = null;

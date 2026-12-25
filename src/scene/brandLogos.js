@@ -1,8 +1,9 @@
 // Brand logos for the glass markings and nameplates for the lab machines.
 //
-// Real logos are optional: drop <brand>.svg into src/assets/brands/ (git-ignored,
-// the repo is public) and the build picks it up. Any brand without a file there
-// uses the stand-in from src/assets/textures/logos/.
+// Real logos are optional: scripts/fetch-brand-logos.mjs puts them in public/brands/,
+// and any <brand>.svg dropped in there or in src/assets/brands/ is picked up by the
+// build. Both folders are git-ignored, the repo is public. Any other brand uses the
+// stand-in from src/assets/textures/logos/.
 
 import * as THREE from 'three';
 
@@ -10,6 +11,7 @@ const urls = (modules) =>
   Object.fromEntries(Object.entries(modules).map(([path, url]) => [path.split('/').pop().replace(/\.svg$/i, '').toLowerCase(), url]));
 
 const REAL_LOGOS = urls(import.meta.glob('../assets/brands/*.svg', { query: '?url', import: 'default', eager: true }));
+const PUBLIC_LOGOS = urls(import.meta.glob('../../public/brands/*.svg', { query: '?url', import: 'default', eager: true }));
 const FALLBACK_LOGOS = urls(import.meta.glob('../assets/textures/logos/*.svg', { query: '?url', import: 'default', eager: true }));
 
 /** File names tried for a brand, e.g. 'Sigma Aldrich' -> sigma-aldrich, sigma. */
@@ -19,7 +21,7 @@ function brandKeys(brand) {
 }
 
 export function brandLogoUrl(brand) {
-  for (const set of [REAL_LOGOS, FALLBACK_LOGOS]) {
+  for (const set of [PUBLIC_LOGOS, REAL_LOGOS, FALLBACK_LOGOS]) {
     for (const key of brandKeys(brand)) if (set[key]) return set[key];
   }
   return null;
@@ -27,7 +29,7 @@ export function brandLogoUrl(brand) {
 
 /** True when a real logo file (not the stand-in) is present for the brand. */
 export function hasRealLogo(brand) {
-  return brandKeys(brand).some((key) => !!REAL_LOGOS[key]);
+  return brandKeys(brand).some((key) => !!(PUBLIC_LOGOS[key] || REAL_LOGOS[key]));
 }
 
 const images = new Map();

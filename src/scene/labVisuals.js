@@ -5,6 +5,7 @@
    ============================================================ */
 import * as THREE from 'three';
 import { GHS } from '../data/catalog.js';
+import { drawGhsSymbol, ghsReady } from './ghsSymbols.js';
 import { analyzeContents } from '../sim/chemistry.js';
 import { drawMark, drawWord } from '../ui/logo.js';
 import { addModel } from './modelKit.js';
@@ -159,8 +160,9 @@ export function edgesOutline(w, h, d, y = 0) {
 
 const texCache = new Map();
 
+/** Texture drawn once and kept under its key. Without a key it is the caller's to dispose. */
 export function makeCanvasTexture(key, w, h, draw, opts = {}) {
-  if (texCache.has(key)) return texCache.get(key);
+  if (key && texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -172,7 +174,7 @@ export function makeCanvasTexture(key, w, h, draw, opts = {}) {
   tex.wrapS = opts.wrapS || THREE.ClampToEdgeWrapping;
   tex.wrapT = opts.wrapT || THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
-  texCache.set(key, tex);
+  if (key) texCache.set(key, tex);
   return tex;
 }
 
@@ -274,30 +276,6 @@ function wrapLines(ctx, text, maxWidth, maxLines = 3) {
   return lines;
 }
 
-function drawDiamond(ctx, cx, cy, size, code) {
-  const g = GHS[code];
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(Math.PI / 4);
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#dc2626';
-  ctx.lineWidth = size * 0.14;
-  ctx.beginPath();
-  ctx.rect(-size * 0.62, -size * 0.62, size * 1.24, size * 1.24);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-  if (g) {
-    ctx.save();
-    ctx.fillStyle = '#0b0f13';
-    ctx.font = `${Math.round(size * 0.82)}px "Segoe UI Symbol", "Segoe UI Emoji", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(g.icon, cx, cy + size * 0.04);
-    ctx.restore();
-  }
-}
-
 /**
  * Draw a crisp GHS / CLP shipping label onto a canvas.
  * data: { name, formula, field, value, unit, volume, batchId, date, hazards, warning, brand }
@@ -378,12 +356,11 @@ export function drawGhsLabel(ctx, W, H, data) {
 
   // hazards
   const codes = data.hazards || [];
-  const iconSize = 46;
   if (codes.length) {
     codes.slice(0, 4).forEach((code, i) => {
-      const cx = pad + 38 + i * 92;
+      const cx = pad + 48 + i * 96;
       const cy = hy + 58;
-      drawDiamond(ctx, cx, cy, iconSize, code);
+      drawGhsSymbol(ctx, code, cx, cy, 90);
       const g = GHS[code];
       if (g) {
         ctx.fillStyle = '#334155';
@@ -432,9 +409,78 @@ export function drawGhsLabel(ctx, W, H, data) {
   ctx.fillText('KEEP OUT OF REACH OF CHILDREN', W - pad, H - 22);
 }
 
-export function ghsLabelTexture(data) {
-  const key = 'ghs:' + JSON.stringify(data);
-  return makeCanvasTexture(key, 512, 640, (ctx, w, h) => drawGhsLabel(ctx, w, h, data));
+/* Printed labels by what they say. Bottles with the same label share one texture and
+   one material, and those are freed once no bottle in the scene wears the label. */
+const labels = new Map();
+const LABEL_LINGER = 1500; // ms, so a bottle carried from one place to another keeps its label
+
+/** Material of a printed label. Every call needs one releaseLabel() with the same data. */
+function acquireLabel(data) {
+  const key = JSON.stringify(data);
+  let label = labels.get(key);
+  if (!label) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 640;
+    const ctx = canvas.getContext('2d');
+    drawGhsLabel(ctx, 512, 640, data);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    const material = new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 });
+    label = { material, users: 0, timer: 0 };
+    labels.set(key, label);
+    // a label printed while the game was still loading gets its pictograms now
+    if (data.hazards?.length) {
+      ghsReady.then(() => {
+        if (labels.get(key) !== label) return;
+        drawGhsLabel(ctx, 512, 640, data);
+        map.needsUpdate = true;
+      });
+    }
+  }
+  clearTimeout(label.timer);
+  label.users++;
+  return label.material;
+}
+
+function releaseLabel(data) {
+  const key = JSON.stringify(data);
+  const label = labels.get(key);
+  if (!label || --label.users > 0) return;
+  label.timer = setTimeout(() => {
+    labels.delete(key);
+    label.material.map.dispose();
+    label.material.dispose();
+  }, LABEL_LINGER);
+}
+
+/** How many labels are held and how often they are worn, for the tests. */
+export const labelStats = () => ({ labels: labels.size, users: [...labels.values()].reduce((n, l) => n + l.users, 0) });
+
+/**
+ * Free what a removed bottle, crate or marker had for itself. Shared geometry,
+ * materials and textures stay. mesh.userData.own lists the parts to dispose.
+ */
+export function freeVisual(root) {
+  root.traverse((o) => {
+    const { own, isOutline, label } = o.userData;
+    if (isOutline || own?.includes('geometry')) o.geometry.dispose();
+    if (own?.includes('map')) o.material.map.dispose();
+    if (isOutline || own?.includes('material')) o.material.dispose();
+    if (label) releaseLabel(label);
+    o.userData.own = o.userData.label = null; // a second call does nothing
+  });
+}
+
+/** The label wrapped around the front of a bottle. */
+function labelMesh(data, r, h, y) {
+  const key = `label:${r}:${h}`;
+  if (!geoCache.has(key)) geoCache.set(key, new THREE.CylinderGeometry(r, r, h, 40, 1, true, -0.95, 1.9));
+  const mesh = new THREE.Mesh(geoCache.get(key), acquireLabel(data));
+  mesh.userData.label = data;
+  mesh.position.y = y;
+  return mesh;
 }
 
 /* ------------------------------------------------------------------ */
@@ -456,11 +502,9 @@ function bottleShape(k, { glass, cap }, { r, h, neck, top }) {
 export const buildReagentShape = (k, mats) => bottleShape(k, mats, { r: 0.058, h: 0.165, neck: 0.0245, top: 0.295 });
 const buildShippingShape = (k, mats) => bottleShape(k, mats, { r: 0.054, h: 0.15, neck: 0.0225, top: 0.274 });
 
-const reagentLabelCache = new Map();
-function reagentLabelTexture(def) {
-  if (reagentLabelCache.has(def.id)) return reagentLabelCache.get(def.id);
+function reagentLabelData(def) {
   const specValue = (def.specs && def.specs[1]) || `${def.pack} ${def.unit || 'mL'}`;
-  const tex = ghsLabelTexture({
+  return {
     name: def.name,
     formula: def.formula || '',
     field: def.unit === 'g' ? 'NET MASS' : 'CONCENTRATION',
@@ -472,9 +516,7 @@ function reagentLabelTexture(def) {
     hazards: def.ghs || [],
     warning: 'Supplier stock reagent. Read the SDS and wear PPE before handling.',
     brand: def.supplier ? def.supplier.toUpperCase() : 'CHEMWORKS LABS',
-  });
-  reagentLabelCache.set(def.id, tex);
-  return tex;
+  };
 }
 
 export function reagentColor(def) {
@@ -504,19 +546,7 @@ export function buildReagentBottle(def, amount = def.pack || 500, opts = {}) {
     group.userData.liquidPack = pack;
 
     // curved GHS label
-    const labelGeo = new THREE.CylinderGeometry(0.0587, 0.0587, 0.122, 40, 1, true, -0.95, 1.9);
-    const labelMat = new THREE.MeshStandardMaterial({
-      map: reagentLabelTexture(def),
-      roughness: 0.62,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const label = new THREE.Mesh(labelGeo, labelMat);
-    label.position.y = 0.092;
-    label.rotation.y = 0;
-    group.add(label);
+    group.add(labelMesh(reagentLabelData(def), 0.0587, 0.122, 0.092));
   }
   group.traverse((o) => {
     if (o.isMesh) {
@@ -532,34 +562,19 @@ export function buildReagentBottle(def, amount = def.pack || 500, opts = {}) {
 /*  Amber shipping bottles (with applied GHS label)                    */
 /* ------------------------------------------------------------------ */
 
-function shipLabelData(bottle, game) {
-  const label = bottle.label;
-  const a = bottle.contents ? analyzeContents(bottle.contents) : null;
-  if (label) {
-    return {
-      name: label.name,
-      formula: label.formula,
-      field: (label.valueLabel || 'VALUE').replace(/\s*\(.*\)/, ''),
-      value: label.value,
-      unit: label.valueUnit || '',
-      volume: a?.volume || 0,
-      batchId: label.batchId,
-      date: label.date || '',
-      hazards: label.hazards || [],
-      warning: a?.product?.hazardStatement || 'Handle according to the safety data sheet.',
-    };
-  }
+function shipLabelData({ label, contents }) {
+  const a = contents ? analyzeContents(contents) : null;
   return {
-    name: a?.product?.name || 'Unlabelled solution',
-    formula: a?.product?.formula || '—',
-    field: 'STATUS',
-    value: 'UNLABELLED',
-    unit: '',
-    volume: a?.volume || 0,
-    batchId: '—',
-    date: '—',
-    hazards: [],
-    warning: 'Print and apply a GHS label before shipping this bottle.',
+    name: label.name,
+    formula: label.formula,
+    field: (label.valueLabel || 'VALUE').replace(/\s*\(.*\)/, ''),
+    value: label.value,
+    unit: label.valueUnit || '',
+    volume: Number((a?.volume || 0).toFixed(1)), // as printed, so that equal labels are shared
+    batchId: label.batchId,
+    date: label.date || '',
+    hazards: label.hazards || [],
+    warning: a?.product?.hazardStatement || 'Handle according to the safety data sheet.',
   };
 }
 
@@ -579,26 +594,15 @@ export function buildShippingBottle(bottle, opts = {}) {
       roughness: 0.12,
       depthWrite: false,
     });
-    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.049, 0.049, h, 40), liqMat);
+    const liquid = new THREE.Mesh(sharedCylGeo(0.049, 0.049, 1, 40), liqMat);
+    liquid.scale.y = h;
+    liquid.userData.own = ['material'];
     liquid.position.y = 0.008 + h / 2;
     group.add(liquid);
   }
 
   if (!opts.ghost && bottle.label) {
-    const data = shipLabelData(bottle);
-    const tex = ghsLabelTexture(data);
-    const labelGeo = new THREE.CylinderGeometry(0.0547, 0.0547, 0.12, 40, 1, true, -0.95, 1.9);
-    const labelMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.6,
-      metalness: 0,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const label = new THREE.Mesh(labelGeo, labelMat);
-    label.position.y = 0.08;
-    group.add(label);
+    group.add(labelMesh(shipLabelData(bottle), 0.0547, 0.12, 0.08));
   }
 
   group.traverse((o) => {
@@ -615,8 +619,7 @@ export function buildShippingBottle(bottle, opts = {}) {
 /* ------------------------------------------------------------------ */
 
 function deliveryLabelTexture(delivery, text) {
-  const key = `crlabel:${delivery?.id || 'x'}`;
-  return makeCanvasTexture(key, 384, 240, (ctx, w, h) => {
+  return makeCanvasTexture(null, 384, 240, (ctx, w, h) => {
     ctx.fillStyle = '#f4f3ee';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#12338a';
@@ -665,6 +668,7 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
     const print = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * 0.375), boxPrintMaterial());
     print.position.set(x, h * 0.62, z);
     print.rotation.y = ry;
+    print.userData.own = ['geometry'];
     group.add(print);
   }
 
@@ -708,15 +712,16 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
   group.add(tapeSide);
 
   // label on the front face
-  let labelMesh = null;
+  let crateLabel = null;
   if (type === 'crate') {
     const tex = deliveryLabelTexture(delivery, text);
-    labelMesh = new THREE.Mesh(
+    crateLabel = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.min(0.26, w * 0.68), Math.min(0.17, h * 0.66)),
       new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })
     );
-    labelMesh.position.set(0, h * 0.42, d / 2 + 0.002);
-    group.add(labelMesh);
+    crateLabel.userData.own = ['geometry', 'material', 'map'];
+    crateLabel.position.set(0, h * 0.42, d / 2 + 0.002);
+    group.add(crateLabel);
   } else {
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, d * 0.42), MAT.paper);
     paper.rotation.x = -Math.PI / 2;
@@ -737,7 +742,7 @@ export function buildCardboardBox({ type = 'shipping', w = 0.4, h = 0.26, d = 0.
     flaps,
     tape,
     tapeSide,
-    labelMesh,
+    labelMesh: crateLabel,
     W: w,
     H: h,
     D: d,

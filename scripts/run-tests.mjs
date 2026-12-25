@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { preview } from 'vite';
 
-const ALL = ['chromepathtest', 'playthrough', 'smoke', 'savetest', 'benchmodetest', 'clamptest', 'pointertest', 'controlstest'];
+const ALL = ['chromepathtest', 'playthrough', 'smoke', 'savetest', 'benchmodetest', 'clamptest', 'pointertest', 'controlstest', 'labeltest'];
 const AT_ONCE = 3;
 const args = process.argv.slice(2);
 const noGpu = args.includes('--no-gpu');

@@ -2,6 +2,7 @@ refs-/
 
 # Real brand logos (trademarks, never commit; the build falls back without them)
 src/assets/brands/
+public/brands/
 
 # Log files
 *.log

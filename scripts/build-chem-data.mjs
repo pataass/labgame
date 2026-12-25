@@ -1,5 +1,5 @@
 // Builds the substance data used by the shop: src/data/chemData.json, the 2D
-// structures in src/assets/chem/ and the GHS pictograms in src/assets/ghs/.
+// structures in src/assets/chem/ and the GHS pictograms in public/ghs/.
 // Everything comes from PubChem. Run it by hand when a substance is added; the
 // output is committed, so the game itself never makes a request.
 //
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const REST = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid';
 const CHEM_DIR = path.resolve('src/assets/chem');
-const GHS_DIR = path.resolve('src/assets/ghs');
+const GHS_DIR = path.resolve('public/ghs');
 
 // Physical data, hazards and storage are quoted from the PubChem record of each
 // CID (HSDB, ICSC and the EU classification, Regulation (EC) No 1272/2008).

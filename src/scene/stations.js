@@ -21,6 +21,8 @@ import {
   makeCanvasTexture,
   buildReagentBottle,
   buildShippingBottle,
+  freeVisual,
+  labelStats,
   buildCardboardBox,
   setBoxFlapProgress,
   createScreen,
@@ -661,15 +663,14 @@ export function createStations(lab, game, apparatus, ctx) {
   const looseRoot = new THREE.Group();
   root.add(looseRoot);
 
+  /** Take something off the scene for good. */
+  function dropVisual(group) {
+    group.removeFromParent();
+    freeVisual(group);
+  }
+
   function clearGroup(g) {
-    while (g.children.length) {
-      const ch = g.children.pop();
-      if (ch.isLineSegments && ch.material && ch.material !== MAT.outline) {
-        // outline materials are cloned per item
-        ch.material.dispose?.();
-      }
-      if (ch.geometry && ch.userData && ch.userData.ownGeo) ch.geometry.dispose?.();
-    }
+    while (g.children.length) dropVisual(g.children[0]);
   }
 
   function tagPlane(key, text, sub) {
@@ -848,7 +849,7 @@ export function createStations(lab, game, apparatus, ctx) {
   }
 
   function rebuildCrates() {
-    for (const c of crates) cratesRoot.remove(c.group);
+    for (const c of crates) dropVisual(c.group);
     crates = [];
     const list = [...game.state.deliveries];
     list.forEach((d, i) => {
@@ -878,6 +879,7 @@ export function createStations(lab, game, apparatus, ctx) {
       );
       marker.position.set(0, 0.44, 0);
       marker.scale.y = 1.35;
+      marker.userData.own = ['geometry', 'material'];
       built.group.add(marker);
 
       const entry = {
@@ -1091,9 +1093,7 @@ export function createStations(lab, game, apparatus, ctx) {
 
   function rebuildBoxBottleVisual() {
     const b = boxState;
-    while (b.bottleHolder.children.length) {
-      b.bottleHolder.remove(b.bottleHolder.children[0]);
-    }
+    while (b.bottleHolder.children.length) dropVisual(b.bottleHolder.children[0]);
     b.bottleSig = '';
     if (!b.bottleUid) return;
     const bottle = game.getBottle(b.bottleUid);
@@ -1227,13 +1227,14 @@ export function createStations(lab, game, apparatus, ctx) {
     }
     b.bottleUid = null;
     b.bottleSig = '';
-    while (b.bottleHolder.children.length) b.bottleHolder.remove(b.bottleHolder.children[0]);
+    while (b.bottleHolder.children.length) dropVisual(b.bottleHolder.children[0]);
     b.shipping = true;
     b.shipT = 0;
     b.onPad = true;
     return true;
   }
   stations.shipParcel = shipParcel;
+  stations.labelStats = labelStats;
 
   /* ---- bottle tray on the packaging desk ---- */
   const TRAY_Z = [1.16, 1.3, 1.44, 1.58, 1.72, 1.86];
@@ -1251,7 +1252,7 @@ export function createStations(lab, game, apparatus, ctx) {
   let traySig = '';
 
   function rebuildTray() {
-    for (const t of trayBottles) trayRoot.remove(t.holder);
+    for (const t of trayBottles) dropVisual(t.holder);
     trayBottles = [];
     const hiddenUid = lab.fp?.hold?.kind === 'shippingBottle' ? lab.fp.hold.bottleUid : null;
     const list = game.state.bottles
@@ -1338,8 +1339,7 @@ export function createStations(lab, game, apparatus, ctx) {
   stations.takeLooseReagent = (entry) => {
     const idx = looseReagents.indexOf(entry);
     if (idx >= 0) looseReagents.splice(idx, 1);
-    looseRoot.remove(entry.group);
-    entry.outline?.material?.dispose?.();
+    dropVisual(entry.group);
   };
 
   /* ================================================================ */
@@ -1560,7 +1560,7 @@ export function createStations(lab, game, apparatus, ctx) {
         c.desc.hovered = false;
         if (c.removeT >= 0.5) {
           const id = c.delivery.id;
-          cratesRoot.remove(c.group);
+          dropVisual(c.group);
           crates = crates.filter((x) => x !== c);
           crateSig = game.state.deliveries.map((d) => `${d.id}:${d.eta}`).join('|');
           game.unpackDelivery(id);
@@ -1690,12 +1690,9 @@ export function createStations(lab, game, apparatus, ctx) {
     crateSig = '__force__';
     rebuildCrates();
     resetBox();
-    for (const e of [...looseReagents]) {
-      looseRoot.remove(e.group);
-      e.outline?.material?.dispose?.();
-    }
+    for (const e of looseReagents) dropVisual(e.group);
     looseReagents = [];
-    for (const c of crates) cratesRoot.remove(c.group);
+    for (const c of crates) dropVisual(c.group);
     crates = [];
     crateSig = '';
     traySig = '';

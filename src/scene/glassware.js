@@ -364,10 +364,10 @@ export function vesselModel(anyId) {
 /*  Printed markings                                                   */
 /* ------------------------------------------------------------------ */
 
-const INK = '#eef2f4';
+const INK = '#ffffff'; // white ceramic enamel
 const INK_ON_FROST = '#24333d'; // white print would vanish on a ground zone
 const FONT = 'Arial, Helvetica, sans-serif';
-const PRINT_RES = 16; // canvas pixels per millimetre
+const PRINT_RES = 20; // canvas pixels per millimetre
 const printCache = new Map();
 
 /** Canvas print, w x h mm. draw(ctx, logo) works in mm with (0, 0) in the centre. */
@@ -384,7 +384,8 @@ function printMaterial(key, w, h, draw, res = PRINT_RES) {
   const tex = new THREE.CanvasTexture(c);
   tex.name = `print-${key}`;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16; // the scale is mostly seen at an angle
+  ctx.imageSmoothingQuality = 'high';
   const logo = (brand, x, y, bw, bh, color = INK) => {
     loadLogoInk(brand, color).then((ink) => {
       if (!ink) return;
@@ -534,7 +535,7 @@ function printScaleVessel(group, def, model) {
     const cone = !!d.joint;
     const lx = (cone ? -11.5 : -14.5) * k;
     const by = d.height * (cone ? 0.385 : 0.425);
-    logo(def.brand, lx, surf.yOf(by), (cone ? 14 : 17) * k, 9 * k);
+    logo(def.brand, lx, surf.yOf(by) - 2 * k, (cone ? 14 : 17) * k, 13 * k); // room for a tall mark like DURAN's
     text(ctx, `${def.capacity} ml`, lx, surf.yOf(by - d.height * 0.065), 4.6 * k);
     const patchTop = surf.yOf(by - d.height * 0.1);
     ctx.globalAlpha = 0.86;
