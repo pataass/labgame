@@ -19,7 +19,6 @@ C:\games\labgame\
 ├── index.html              # App shell: header, tab nav, 5 views, modal/toast roots
 ├── package.json            # vite + three + puppeteer-core; scripts: dev/build/preview
 ├── .gitignore
-├── .opencode/free-model-router.json
 ├── README.md               # Gameplay overview + contract table
 ├── PROJECT_MAP.md          # This file
 ├── refs-/                  # [gitignored] Reference photos of the glassware and destilace.jpg
