@@ -1,13 +1,13 @@
 import puppeteer from 'puppeteer-core';
-import { findChrome, shotsDir } from './lib/chrome.mjs';
+import { CHROME_ARGS, findChrome, shotsDir } from './lib/chrome.mjs';
 import path from 'node:path';
-const URL = 'http://localhost:4173/?play';
+const URL = process.argv[2] || 'http://localhost:4173/?play';
 const CHROME = findChrome();
 const SHOTS = shotsDir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,
-  args: ['--ignore-gpu-blocklist', '--window-size=1440,900', '--no-sandbox'],
+  args: CHROME_ARGS,
   defaultViewport: { width: 1440, height: 900 },
 });
 const page = await browser.newPage();
@@ -88,7 +88,7 @@ try {
   console.log('1) click enter → locked:', s.locked, '| lockEl:', s.lockEl);
   const realLock = s.locked && s.lockEl;
   await ensureLocked();
-  await aim([0.25, 0.70, 2.75], [-0.62, 0.78, 0.08]);
+  await aim([0.25, 0.70, 2.75], [-0.62, 0.4, 0.08]);
   s = await state();
   console.log('2) aim flask → prompt:', JSON.stringify(s.prompt), '| show:', s.promptShow);
   await page.screenshot({ path: path.join(SHOTS, 'fp-01-aim-flask.png') });
@@ -123,7 +123,7 @@ try {
   await ev(() => window.CHEMWORKS.fp.pickupInventoryItem('stillHead'));
   await sleep(200);
   const flaskPos = (await state()).nodes.find((n) => n.item === 'rbFlask250').pos;
-  await aim([0.25, 0.70, 2.75], [flaskPos[0], flaskPos[1] + 0.3, flaskPos[2]]);
+  await aim([0.25, 0.70, 2.75], [flaskPos[0], flaskPos[1] + 0.2, flaskPos[2]]);
   s = await state();
   console.log('6) aim flask holding still head → place:', JSON.stringify(s.place), '| prompt:', JSON.stringify(s.prompt), '| ghost:', s.ghost);
   await page.screenshot({ path: path.join(SHOTS, 'fp-04-snap-ghost.png') });
@@ -144,7 +144,7 @@ try {
   });
   await sleep(250);
   // use direct camera position in front of erlenmeyer so it hits
-  await aim([0.62, 0.56, 0.95], [0.62, 0.28, 0.34]);
+  await aim([0.62, 0.56, 0.95], [0.62, 0.14, 0.34]);
   s = await state();
   console.log('8) aim water bottle at erlenmeyer → pour target:', s.pour, '| prompt:', JSON.stringify(s.prompt), '| hand:', s.hand);
   await page.keyboard.down('KeyF');

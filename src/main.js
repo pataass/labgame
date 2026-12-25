@@ -23,6 +23,7 @@ import { createContractsUI } from './ui/contracts.js';
 import { createLabelerUI } from './ui/labeler.js';
 import { createStartScreen } from './ui/start.js';
 import { markSvg, wordSvg } from './ui/logo.js';
+import { Controls } from './scene/controls.js';
 import { createStations } from './scene/stations.js';
 import { FirstPersonController } from './scene/firstPerson.js';
 
@@ -53,6 +54,7 @@ let benchPanel = null;
 const hooks = {
   onSelect: () => benchPanel?.refresh(true),
   onChange: () => benchPanel?.refresh(),
+  fillBurette: (node) => sim.fillBurette(node),
 };
 const apparatus = new Apparatus(lab, game, hooks);
 const sim = new ChemistrySim(apparatus, game);
@@ -255,6 +257,8 @@ const ctx = {
 /* ---------------- physical stations + first-person walk mode ---------------- */
 const stations = createStations(lab, game, apparatus, ctx);
 benchPanel = new BenchPanel(ctx);
+const controls = apparatus.controls = new Controls(lab, game, apparatus);
+ctx.controls = controls;
 const fp = new FirstPersonController(lab, game, ctx, stations);
 lab.stations = stations;
 lab.interactables = [];
@@ -444,6 +448,7 @@ lab.start((dt, t) => {
   lastT = t;
   apparatus.tick(dt, t);
   stations.update(dt, t);
+  controls.update(dt);
   if (!game.playing) return;
   game.tickClock(dt);
   sim.tick(dt);
@@ -483,6 +488,7 @@ window.CHEMWORKS = {
   ui,
   fp,
   stations,
+  controls,
   ITEMS,
   CONTRACTS,
   switchTab,

@@ -54,6 +54,7 @@ C:\games\labgame\
 │   │   ├── benchDrag.js     # BenchDrag: bench mode dragging, joint preview, Shift to detach, undo of a drag
 │   │   ├── labVisuals.js   # Shared visuals: MAT materials, CanvasTextures, boxes/cylinders, bottles, boxes, screens, floor decals
 │   │   ├── firstPerson.js  # FirstPersonController: PointerLockControls, WASD, held item, placement/snap ghosts, pouring
+│   │   ├── controls.js     # Knobs, switches and keys on the machines: hit boxes, click/drag/wheel, tooltip, walk-mode prompt
 │   │   └── stations.js     # Physical lab stations: analytical bench, stockroom shelves, supplier terminal, crates, packaging desk, drop-off pad
 │   ├── sim/
 │   │   └── chemistry.js    # ChemistrySim: heating/boiling/distillation path, distilled-in-lab record, overpressure, titration, pH, validateShipment
@@ -73,6 +74,7 @@ C:\games\labgame\
 │   ├── pointertest.mjs     # Real mouse click-select / click-to-snap / drag / deselect test
 │   ├── _fptest.mjs         # First-person walk mode: pick up, snap, pour, weigh, pack, ship
 │   ├── build-chem-data.mjs # Regenerates chemData.json, chem/ and ghs/ SVGs (needs network; the game itself does not)
+│   ├── controlstest.mjs    # Every knob, switch and key on the machines, and saves with glassware at the old size
 │   ├── clamptest.mjs       # Retort stand + clamps: drag, hold, slide, first-person pickup, saves from before clamps
 │   ├── benchmodetest.mjs   # Bench mode (Q): enter/leave, build, move and take apart a setup with the mouse
 │   ├── chromepathtest.mjs  # Checks lib/chrome.mjs for each system; needs no browser
@@ -129,7 +131,7 @@ scene/labScene.js, firstPerson.js, stations.js, ui/*.js ─► src/main.js
 
 ## 4. Assets, configs, scripts
 
-- **3D models:** Fully procedural — no external model files. Geometry built in `glassware.js` from millimetre profiles in `glassDims.js` (1 mm = 0.005 units) and `labVisuals.js` (boxes, shared geometries).
+- **3D models:** Fully procedural — no external model files. Geometry built in `glassware.js` from millimetre profiles in `glassDims.js` (1 mm = 0.0025 units, so 1 unit = 400 mm; the builders work at `MODEL_MM` and `createGlassware` applies `GLASS_SCALE`) and `labVisuals.js` (boxes, shared geometries).
 - **Textures:** Procedural `CanvasTexture`s generated at runtime (bench top, pack texture, floor decals, wall sign, exit sign, GHS label paints in `stations.js`/`labVisuals.js`). Prints on the glass (capacity, scale, NS size, writing patch) are drawn on canvases; scale lines come from the inner volume of the vessel. Logos are SVG files: real ones from the gitignored `src/assets/brands/`, stand-ins from `src/assets/textures/logos/`. The build works without the brands folder.
 - **Audio:** None.
 - **Data definitions:** `src/data/catalog.js` (items, grades, suppliers, GHS, products, reagent composition), `src/data/contracts.js` (5 contracts), `src/data/glassDims.js` (dimensions), `src/data/chemData.json` (substance data from PubChem).
@@ -154,6 +156,7 @@ npm run preview      # serve dist/ http://localhost:4173
 - New contract → add entry to `CONTRACTS` in `contracts.js` (product spec, hazards, deadline, reward, unlock chain).
 - New reagent or grade → add to `ITEMS` + `REAGENT_COMPOSITION` + `LISTING` in `catalog.js` (grades share a `family`; the item whose id equals the family is the default); `addReagent()` in `chemistry.js` applies composition per unit.
 - New UI view → add tab/button in `index.html`, view section, factory in `src/ui/*.js`, wire in `main.js` (`switchTab`, `ui.*`, `ctx`).
+- New knob or switch → on glassware, return a descriptor in `controls` from its builder and add the action to `_controlActions` in `apparatus.js`; on a station, `addKey`/`addControl` in `stations.js`.
 - New 3D station/prop → `stations.js`; build the model with `modelKit.js` and the `MAT` materials in `labVisuals.js`. Furniture and fixtures → `room.js`.
 - Logo, lettering or brand gradient → `ui/logo.js`; the menus, the terminal, labels and the wall sign all draw from it. `desktop/icon.png`, `desktop/splash.bmp` and the favicon in `index.html` are pictures of it and have to be redone by hand.
 - Simulation rules (boiling, distillation rate, overpressure, pH, titration, shipment validation) → `chemistry.js` (`ChemistrySim.tick`, `validateShipment`).

@@ -451,3 +451,7 @@ body.at-start #toasts { left: auto; right: 24px; bottom: 24px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* What a knob or switch under the cursor does */
+.control-tip { position: fixed; z-index: 40; pointer-events: none; max-width: 280px; padding: 6px 10px; border-radius: 6px; background: rgba(8, 18, 32, 0.88); color: #fff; font-size: 13px; }
+.control-tip[hidden] { display: none; }

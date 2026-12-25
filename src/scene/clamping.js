@@ -10,11 +10,11 @@ import * as THREE from 'three';
 import { dimsOf, MM } from '../data/glassDims.js';
 
 /** World units. The rod stands at the back of the base plate. */
-export const STAND = { rodZ: -0.1, rodTop: 2.05, low: 0.1, high: 1.98 };
-export const REACH = { min: 0.14, max: 0.95, rest: 0.34 };
+export const STAND = { rodZ: -0.05, rodTop: 1.5, low: 0.05, high: 1.46 };
+export const REACH = { min: 0.07, max: 0.475, rest: 0.17 };
 
 const UP = new THREE.Vector3(0, 1, 0);
-const OPEN_JAW = 0.075;
+export const OPEN_JAW = 0.0375;
 
 export const looseClamp = () => ({ stand: null, height: 0, yaw: 0, reach: REACH.rest, grip: null, at: 0.5 });
 export const clampHeight = (h) => Math.min(STAND.high, Math.max(STAND.low, h));

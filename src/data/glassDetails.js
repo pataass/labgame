@@ -1,4 +1,4 @@
-import { baseId, dimsOf, NS, JACK, ARM_SLOPE_DEG } from './glassDims.js';
+import { baseId, dimsOf, NS, JACK, BURETTE, ARM_SLOPE_DEG } from './glassDims.js';
 
 const BORO = 'Borosilicate glass 3.3 (ISO 3585)';
 const SCALE = '±5% on the printed scale';
@@ -22,12 +22,12 @@ const EXTRA = {
   burette50: () => [
     ['Graduation', '50 mL in 0.1 mL steps'],
     ['Tolerance', 'Class B, ±0.1 mL'],
-    ['Bench model', 'Simplified, not to scale'],
+    ['Dimensions', `Scale ${BURETTE.zero - BURETTE.full} mm long, tip ${BURETTE.tip} mm above the bench`],
   ],
   labJack: () => [['Platform height', `${JACK.min}–${JACK.max} mm`], ['Material', 'Steel']],
   heatingMantle: () => [['Fits', 'Round-bottom flasks, 250 and 500 mL'], ['Heater', '0–450 °C, power dial 0–100%']],
   clamp: () => [['Reach', 'Up to 190 mm from the rod'], ['Holds', 'Flask necks, condensers and columns'], ['Material', 'Zinc-plated steel, rubber jaws']],
-  retortStand: () => [['Dimensions', '60 cm rod, 2 clamps'], ['Material', 'Cast-iron base, stainless steel rod'], ['Bench model', 'Simplified, not to scale']],
+  retortStand: () => [['Dimensions', '60 cm rod, 2 clamps'], ['Material', 'Cast-iron base, stainless steel rod']],
   bottlePack: () => [['Material', 'Amber glass, PP caps'], ['Capacity', '3 × 250 mL']],
 };
 
@@ -43,8 +43,7 @@ export function glassDetails(item) {
   if (item.capacity && item.kind === 'vessel') rows.push(['Capacity', `${item.capacity} mL nominal`]);
   if (item.joints?.length) rows.push(['Joints', item.joints.map(joint)]);
   if (item.category === 'glassware' || item.kind === 'stopper') rows.push(['Material', BORO]);
-  if (d?.marks) rows.push(['Graduation', `${d.marks.join(', ')} mL`], ['Tolerance', SCALE]);
-  else if (d?.shape === 'sphere') rows.push(['Tolerance', 'No graduation, the capacity is nominal']);
+  if (d?.scale) rows.push(['Graduation', `${d.scale.from}–${d.scale.to} mL in ${d.scale.step} mL steps`], ['Tolerance', SCALE]);
   if (item.joints?.length) rows.push(['Joint tolerance', 'Taper 1:10, ISO 383']);
   return rows;
 }

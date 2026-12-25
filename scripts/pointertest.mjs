@@ -39,7 +39,7 @@ async function portScreen(uid, portId) {
   }, { uid, portId });
   return screenOf(world);
 }
-async function nodeBodyScreen(uid, dy = 0.25) {
+async function nodeBodyScreen(uid, dy = 0.12) {
   const world = await page.evaluate(({ uid, dy }) => {
     const a = window.CHEMWORKS.apparatus;
     const n = a.nodes.get(uid);
@@ -90,7 +90,7 @@ try {
   console.log('IDS', JSON.stringify(ids));
 
   // 1) click flask body → selects flask
-  await clickAt(await nodeBodyScreen(ids.flask, 0.28));
+  await clickAt(await nodeBodyScreen(ids.flask, 0.14));
   let s = await state();
   console.log('1) after clicking flask body → selected =', s.selected, s.selected === ids.flask ? 'OK' : 'FAIL');
 
@@ -100,7 +100,7 @@ try {
   console.log('2) after clicking head cone-bottom port → conns =', JSON.stringify(s.conns));
 
   // 3) click still head body → selects head; click condenser socket-in port → snaps
-  await clickAt(await nodeBodyScreen(ids.head, 0.2));
+  await clickAt(await nodeBodyScreen(ids.head, 0.1));
   s = await state();
   console.log('3) after clicking head body → selected =', s.selected, s.selected === ids.head ? 'OK' : 'FAIL');
   await clickAt(await portScreen(ids.cond, 'socket-in'));
@@ -114,7 +114,7 @@ try {
   await clickAt(await portScreen(ids.adapter, 'socket-in'));
   s = await state();
   console.log('6a) after clicking adapter socket-in → conns =', JSON.stringify(s.conns));
-  await clickAt(await nodeBodyScreen(ids.adapter, 0.3));
+  await clickAt(await nodeBodyScreen(ids.adapter, 0.15));
   s = await state();
   console.log('6b) after clicking adapter body → selected =', s.selected, s.selected === ids.adapter ? 'OK' : 'FAIL');
   await clickAt(await portScreen(ids.recv, 'socket'));
@@ -130,7 +130,7 @@ try {
 
   // 8) drag the mantle+flask assembly: press on flask, move, release
   const before = (await state()).nodes.find((n) => n.item === 'heatingMantle').pos;
-  const p0 = await nodeBodyScreen(ids.flask, 0.28);
+  const p0 = await nodeBodyScreen(ids.flask, 0.14);
   await page.mouse.move(p0.x, p0.y);
   await sleep(60);
   await page.mouse.down();

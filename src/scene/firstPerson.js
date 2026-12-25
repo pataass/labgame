@@ -32,11 +32,11 @@ const CENTER = new THREE.Vector2(0, 0);
 const SPEED = 2.15;
 const RADIUS = 0.27;
 const EYE = 1.62;
-const SPAWN = { x: 0.25, z: 2.75, yaw: 0.0 };
-const LOCKED_HINT = 'WASD to walk, E to pick up or use, left click to place or pour, G to put away, Q to work at a bench, Tab to free the cursor';
-const FREE_HINT = 'Drag a piece to move it. Drag empty space to look around. Click a bench and press Q to work at it.';
+const SPAWN = { x: 0.1, z: 1.75, yaw: 0.0 };
+const LOCKED_HINT = 'WASD to walk, E to pick up or use, wheel to turn a knob, left click to place or pour, G to put away, Q to work at a bench, Tab to free the cursor';
+const FREE_HINT = 'Click switches and drag knobs on the machines. Drag a piece to move it, or empty space to look around. Click a bench and press Q to work at it.';
 const BENCH_HINT = 'Drag to move a setup. Shift and drag to pull one piece off. Let go at a matching joint to connect. Q to leave.';
-const ORBIT_LIMITS = { minDistance: 0.6, maxDistance: 5.8, minPolarAngle: 0, maxPolarAngle: Math.PI * 0.492, minAzimuthAngle: -Infinity, maxAzimuthAngle: Infinity };
+const ORBIT_LIMITS = { minDistance: 0.3, maxDistance: 5.8, minPolarAngle: 0, maxPolarAngle: Math.PI * 0.492, minAzimuthAngle: -Infinity, maxAzimuthAngle: Infinity };
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -326,13 +326,13 @@ export class FirstPersonController {
     document.body.classList.remove('fp-locked');
     this.lab.resize();
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const distance = Math.max(half / (tan * this.camera.aspect), 1.15 / tan) + 0.55;
+    const distance = Math.max(half / (tan * this.camera.aspect), 0.8 / tan) + 0.25;
     const heading = fromRight ? Math.PI / 2 : 0;
     Object.assign(this.orbit, {
-      minDistance: 0.7, maxDistance: distance + 0.5, minPolarAngle: 0.25, maxPolarAngle: 1.45,
+      minDistance: 0.35, maxDistance: distance + 0.5, minPolarAngle: 0.25, maxPolarAngle: 1.45,
       minAzimuthAngle: heading - 1.1, maxAzimuthAngle: heading + 1.1,
     });
-    this.orbit.target.set((b.minX + b.maxX) / 2, 0.55, (b.minZ + b.maxZ) / 2);
+    this.orbit.target.set((b.minX + b.maxX) / 2, 0.3, (b.minZ + b.maxZ) / 2);
     this.camera.position.setFromSphericalCoords(distance, 1.08, heading).add(this.orbit.target);
     this.orbit.update();
   }
@@ -434,7 +434,11 @@ export class FirstPersonController {
   }
 
   _mouseDownHandler(e) {
-    if (!this.isLocked || !this.hold) return;
+    if (!this.isLocked) return;
+    if (!this.hold) {
+      if (e.button === 0 && this.ctx.controls.walking) this.ctx.controls.press(this.ctx.controls.walking);
+      return;
+    }
     if (e.button === 0) {
       if (this.hold.kind === 'reagent') {
         // Only the press itself can place, so a pour that drifts off the vessel never does.
@@ -478,7 +482,8 @@ export class FirstPersonController {
     }
     const target = this.hoveredTarget;
     if (!target) return;
-    if (target.type === 'node') {
+    if (target.type === 'control') this.ctx.controls.press(target.control);
+    else if (target.type === 'node') {
       const node = target.node;
       if (node && this.apparatus.nodes.has(node.uid)) this.pickupNode(node.uid);
     } else if (target.type === 'station') {
@@ -1259,6 +1264,13 @@ export class FirstPersonController {
   }
 
   _updateFreeHover() {
+    const control = this.ctx.controls.pick(this.raycaster, 2.6);
+    if (control) {
+      this.ctx.controls.walking = control;
+      this.hoveredTarget = { type: 'control', control };
+      this._setPrompt(this.ctx.controls.prompt(control));
+      return;
+    }
     const hits = this.raycaster.intersectObjects([this.apparatus.root, this.stations.root], true);
     for (const hit of hits) {
       if (hit.distance > 3.0) break;
@@ -1407,6 +1419,7 @@ export class FirstPersonController {
       this.hoveredDesc = null;
     }
     this.hoveredTarget = null;
+    this.ctx.controls.walking = null;
     this.pourTarget = null;
     this.placeTarget = null;
     if (!this.isLocked || !visible) {

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/catalog.js';
-import { JACK, MM, NS } from '../data/glassDims.js';
+import { BURETTE, JACK, MM, NS } from '../data/glassDims.js';
 import { createGlassware, updateLiquidVisual } from './glassware.js';
 import { emptyContents, cloneContents, analyzeContents } from '../sim/chemistry.js';
-import { aimClamp, clampHeight, clampPose, gripNearest, gripPoint, gripZone, looseClamp, REACH, rodFoot, STAND } from './clamping.js';
+import { aimClamp, clampHeight, clampPose, gripNearest, gripPoint, gripZone, looseClamp, OPEN_JAW, REACH, rodFoot, STAND } from './clamping.js';
+import { makeControl } from './controls.js';
 import { clampJack, isSupport, JACK_REST, seatHeight } from './seating.js';
 import { lowestPoint, matePose, pickRoot, solveAssembly, vesselsUpright } from './rig.js';
 
@@ -14,7 +15,9 @@ function genUid() {
 }
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const SEAT_REACH = 0.36; // how close to a support a vessel must be let go to be seated on it
+const SEAT_REACH = 0.2; // how close to a support a vessel must be let go to be seated on it
+const SEATED = { across: 0.035, up: 0.015 }; // how exactly a vessel sits on its support
+const BURETTE_REACH = 0.3; // a vessel this close to a burette is slid under its tip
 const BENCH = { minX: -1.34, maxX: 1.34, reach: 1.22 };
 
 /**
@@ -49,6 +52,7 @@ export class Apparatus {
     this._drag = null;
     this._emptyDown = null;
     this.bench = null; // the bench surface being worked on in bench mode
+    this.controls = null; // knobs and switches, see controls.js
     this.benchDrag = null; // set by the first-person controller, which owns the mode
     this._dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2);
     this._planeHit = new THREE.Vector3();
@@ -93,7 +97,7 @@ export class Apparatus {
       capacity: def.capacity || 0,
       contents: built.liquid ? (opts.contents ? cloneContents(opts.contents) : emptyContents()) : null,
       mantle: def.kind === 'mantle' ? { on: false, power: 0.7, ...(opts.mantle || {}) } : null,
-      burette: def.kind === 'burette' ? { volume: 0, ...(opts.burette || {}) } : null,
+      burette: def.kind === 'burette' ? { volume: 0, ...(opts.burette || {}), open: 0 } : null,
       jack: def.kind === 'jack' ? { height: JACK_REST, ...(opts.jack || {}) } : null,
       setJackHeight: built.setHeight || null,
       clamp: def.kind === 'clamp' ? { ...looseClamp(), ...(opts.clamp || {}) } : null,
@@ -103,7 +107,10 @@ export class Apparatus {
       bubbles: built.bubbles || null,
       glowMat: built.glowMat || null,
       ledMat: built.ledMat || null,
-      buretteLiquid: built.buretteLiquid || null,
+      setMantle: built.setMantle || null,
+      setBurette: built.setBurette || null,
+      jackKnob: built.jackKnob || null,
+      controls: [],
       assembly: new Set([uidValue]),
       portRings: [],
       portHits: [],
@@ -122,14 +129,14 @@ export class Apparatus {
 
     // A rod and an arm are thin, so give the mouse something wider to grab.
     if (def.kind === 'stand' || def.kind === 'clamp') {
-      const geo = def.kind === 'stand' ? new THREE.CylinderGeometry(0.045, 0.045, STAND.rodTop, 8) : new THREE.BoxGeometry(1, 0.09, 0.09);
+      const geo = def.kind === 'stand' ? new THREE.CylinderGeometry(0.03, 0.03, STAND.rodTop, 8) : new THREE.BoxGeometry(1, 0.055, 0.055);
       const grab = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
       if (def.kind === 'stand') grab.position.set(0, STAND.rodTop / 2, STAND.rodZ);
       else node.poseArm = (arm) => {
         built.poseArm(arm);
-        const length = Math.max(0.09, arm.reach - arm.radius) + 0.04; // stops short of the glass, so that stays easy to grab
+        const length = Math.max(0.05, arm.reach - arm.radius) + 0.02; // stops short of the glass, so that stays easy to grab
         grab.scale.x = length;
-        grab.position.x = length / 2 - 0.04;
+        grab.position.x = length / 2 - 0.02;
       };
       grab.userData.nodeUid = uidValue;
       group.add(grab);
@@ -145,7 +152,7 @@ export class Apparatus {
         depthTest: false,
         depthWrite: false,
       });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry((NS[p.size].rim / 2) * MM + 0.012, 0.006, 8, 32), ringMat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry((NS[p.size].rim / 2) * MM + 0.007, 0.0035, 8, 32), ringMat);
       ring.position.copy(p.localPos);
       ring.quaternion.setFromUnitVectors(Z_AXIS, p.localDir);
       ring.renderOrder = 20;
@@ -156,13 +163,19 @@ export class Apparatus {
       node.portRings.push(ring);
 
       const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
-      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), hitMat);
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), hitMat);
       hit.position.copy(p.localPos);
       hit.userData.portHit = { uid: uidValue, portId: p.id };
       hit.userData.nodeUid = uidValue;
       hit.userData.active = false;
       group.add(hit);
       node.portHits.push(hit);
+    }
+
+    for (const { parent, ...spec } of built.controls || []) {
+      const control = makeControl(parent, { ...spec, ...this._controlActions(node, spec.id) });
+      control.mesh.userData.nodeUid = uidValue;
+      node.controls.push(control);
     }
 
     node.setJackHeight?.(node.jack.height);
@@ -600,6 +613,110 @@ export class Apparatus {
     if (this.hooks.onSelect) this.hooks.onSelect(node);
   }
 
+  /* ---------------- controls on the machines ---------------- */
+
+  /** What the knobs and switches of a piece do; the models only say where they are. */
+  _controlActions(node, id) {
+    return {
+      mantleSwitch: {
+        label: () => (node.mantle.on ? 'Switch the heater off' : 'Switch the heater on'),
+        press: () => this.toggleMantle(node),
+      },
+      mantleDial: {
+        label: () => `Heating power ${Math.round(node.mantle.power * 100)}%`,
+        turn: (steps) => {
+          node.mantle.power = THREE.MathUtils.clamp(Math.round(node.mantle.power * 20 + steps) / 20, 0, 1);
+          this._controlUsed();
+        },
+      },
+      stopcock: {
+        label: () => (node.burette.open ? `Close the stopcock (${Math.round(node.burette.open * 100)}% open, ${node.burette.volume.toFixed(1)} mL left)` : 'Open the stopcock'),
+        press: () => this.setStopcock(node, node.burette.open ? 0 : 0.25),
+        turn: (steps) => this.setStopcock(node, node.burette.open + steps * 0.05),
+      },
+      buretteFill: {
+        label: () => (node.burette.volume > 1 ? `Burette holds ${node.burette.volume.toFixed(1)} mL` : 'Fill with 50 mL of 1.0 M NaOH'),
+        press: () => this.hooks.fillBurette?.(node),
+      },
+      jackKnob: {
+        label: () => `Lab jack at ${Math.round(node.jack.height / MM)} mm`,
+        turn: (steps) => this.turnJack(node, steps),
+      },
+    }[id];
+  }
+
+  /** Keep the state and the side panel in step with something changed on a machine. */
+  _controlUsed() {
+    this.syncToState(false);
+    this.game.emit('change');
+  }
+
+  toggleMantle(node) {
+    node.mantle.on = !node.mantle.on;
+    this.syncToState(true);
+    this.game.commit();
+    if (!node.mantle.on) return;
+    if (this.vesselOnMantle(node)) this.game.notify(`Mantle ON at ${Math.round(node.mantle.power * 100)}% power.`, 'amber', 'HEATING');
+    else this.game.notify('The mantle is on. Place a flask in the nest.', 'amber', 'HEATING');
+  }
+
+  /** The vessel nearest to a burette and within its reach. */
+  vesselNearBurette(burette) {
+    const { x, z } = burette.group.position;
+    const away = (n) => Math.hypot(n.group.position.x - x, n.group.position.z - z);
+    return [...this.nodes.values()].filter((n) => n.kind === 'vessel' && away(n) < BURETTE_REACH).sort((a, b) => away(a) - away(b))[0] || null;
+  }
+
+  /** The vessel whose mouth is under the tip of a burette. */
+  vesselUnderBurette(burette) {
+    const { x, z } = burette.group.position;
+    const v = this.vesselNearBurette(burette);
+    return v && Math.hypot(v.group.position.x - x, v.group.position.z - z) < 0.03 ? v : null;
+  }
+
+  setStopcock(node, open) {
+    const b = node.burette;
+    const was = b.open;
+    b.open = THREE.MathUtils.clamp(Math.round(open * 20) / 20, 0, 1);
+    if (b.open && !was) {
+      const problem = this._readyToTitrate(node);
+      if (problem) {
+        b.open = 0;
+        this.game.notify(problem, 'amber', 'TITRATION');
+      }
+    }
+    if (b.open !== was) this._controlUsed();
+  }
+
+  /** Slide a loose vessel under the tip. Returns what is wrong, or an empty string. */
+  _readyToTitrate(node) {
+    if (node.burette.volume <= 0) return 'The burette is empty. Fill it at the funnel on top.';
+    if (this.vesselUnderBurette(node)) return '';
+    const v = this.vesselNearBurette(node);
+    if (!v) return 'Place a beaker or flask next to the burette first.';
+    const p = node.group.position;
+    const fits = v.group.position.y < p.y + 0.01 && v.group.position.y + v.bounds.max.y < p.y + BURETTE.tip * MM;
+    if (!fits || v.assembly.size > 1 || this._clampsHolding(v.assembly).length) return `${v.def.name} does not fit under the tip. Use a loose beaker or flask.`;
+    v.group.position.x = p.x;
+    v.group.position.z = p.z;
+    return '';
+  }
+
+  /** Wind a lab jack up or down, with a loose vessel standing on it. */
+  turnJack(node, steps) {
+    const on = this._vesselOn(node);
+    if (on && (on.assembly.size > 1 || this._clampsHolding(on.assembly).length)) {
+      this.game.notify('The flask on this jack is joined to other glassware, so the jack has to stay where it is.', 'amber', 'LAB JACK');
+      return;
+    }
+    const height = clampJack(node.jack.height + steps * 5 * MM);
+    if (on) on.group.position.y += height - node.jack.height;
+    node.jack.height = height;
+    node.setJackHeight(height);
+    node.jackKnob.rotation.z = -height / (12 * MM);
+    this._controlUsed();
+  }
+
   /* ---------------- bench mode ---------------- */
 
   /** Work on one bench only, or on all of them again (null). */
@@ -711,6 +828,7 @@ export class Apparatus {
   _handlePointerDown(e) {
     if (e.button !== 0) return;
     if (this.lab.fp?.blocksApparatus?.()) return;
+    if (this.controls?.pointerDown(e)) return;
     const ndc = this.lab.ndcFromEvent(e);
     const port = this._activePortHit(ndc);
     if (port) {
@@ -897,7 +1015,7 @@ export class Apparatus {
   _vesselSeatedOn(v, s) {
     const p = v.group.position;
     const q = s.group.position;
-    return Math.hypot(p.x - q.x, p.z - q.z) < 0.06 && Math.abs(p.y - this._seatY(v, s)) < 0.03;
+    return Math.hypot(p.x - q.x, p.z - q.z) < SEATED.across && Math.abs(p.y - this._seatY(v, s)) < SEATED.up;
   }
 
   _supportUnder(v) {
@@ -979,7 +1097,7 @@ export class Apparatus {
       if (s.kind !== 'jack' || this._vesselOn(s)) continue;
       const p = s.group.position;
       const v = [...this.nodes.values()].find((n) => n.kind === 'vessel' && (n.assembly.size > 1 || this._clampsHolding(n.assembly).length) && !this._supportUnder(n)
-        && Math.hypot(n.group.position.x - p.x, n.group.position.z - p.z) < 0.26);
+        && Math.hypot(n.group.position.x - p.x, n.group.position.z - p.z) < 0.13);
       if (!v) continue;
       const height = v.group.position.y - p.y;
       if (Math.abs(clampJack(height) - height) < 1e-6) {
@@ -988,7 +1106,7 @@ export class Apparatus {
         p.x = v.group.position.x;
         p.z = v.group.position.z;
       } else {
-        p.z = v.group.position.z + (v.group.position.z > 0.1 ? -0.42 : 0.42);
+        p.z = v.group.position.z + (v.group.position.z > 0.1 ? -0.25 : 0.25);
       }
     }
   }
@@ -1047,7 +1165,7 @@ export class Apparatus {
 
   _freeHeight(stand) {
     const taken = this._clampsOn(stand).map((n) => n.clamp.height);
-    return [0.62, 1, 1.38, 1.76, 0.3].find((h) => taken.every((t) => Math.abs(t - h) > 0.12)) ?? 1.2;
+    return [0.31, 0.5, 0.69, 0.88, 1.07, 0.15].find((h) => taken.every((t) => Math.abs(t - h) > 0.06)) ?? 0.6;
   }
 
   /**
@@ -1085,7 +1203,7 @@ export class Apparatus {
   _poseArm(n) {
     const stand = this.nodes.get(n.clamp.stand);
     if (!stand) {
-      n.poseArm({ reach: REACH.rest, radius: 0.075, axis: new THREE.Vector3(0, 1, 0) });
+      n.poseArm({ reach: REACH.rest, radius: OPEN_JAW, axis: new THREE.Vector3(0, 1, 0) });
       n.group.quaternion.identity();
       return;
     }
@@ -1108,7 +1226,7 @@ export class Apparatus {
       const foot = rodFoot(stand.group);
       const gap = Math.sqrt(Math.max(0, raycaster.ray.distanceSqToSegment(foot, foot.clone().setY(foot.y + STAND.rodTop), onRay, onRod))); // rounding can take it below 0
       const far = onRay.distanceTo(raycaster.ray.origin);
-      if (gap < 0.16 && far <= maxDistance && (!rod || gap < rod.gap)) rod = { stand, gap, far, height: clampHeight(onRod.y - foot.y) };
+      if (gap < 0.1 && far <= maxDistance && (!rod || gap < rod.gap)) rod = { stand, gap, far, height: clampHeight(onRod.y - foot.y) };
     }
     let glass = null;
     for (const hit of raycaster.intersectObjects(this.root.children, true)) {
@@ -1119,7 +1237,7 @@ export class Apparatus {
       glass = { n, hit };
       break;
     }
-    const rodFirst = rod && (!glass || (rod.gap < 0.05 && rod.far < glass.hit.distance));
+    const rodFirst = rod && (!glass || (rod.gap < 0.03 && rod.far < glass.hit.distance));
     if (rodFirst) {
       const yaw = current?.yaw ?? 0;
       return { type: 'clamp', stand: rod.stand, glass: null, clamp: { stand: rod.stand.uid, height: rod.height, yaw, reach: REACH.rest, grip: null, at: 0.5 } };
@@ -1228,7 +1346,7 @@ export class Apparatus {
       if (m.kind !== 'vessel') continue;
       for (const s of this.nodes.values()) {
         const q = s.group.position;
-        if (!isSupport(s.kind) || Math.hypot(p.x - q.x, p.z - q.z) > 0.06) continue;
+        if (!isSupport(s.kind) || Math.hypot(p.x - q.x, p.z - q.z) > SEATED.across) continue;
         down = Math.max(down, (s.kind === 'jack' ? q.y + JACK.min * MM : this._seatY(m, s)) - p.y);
       }
     }
@@ -1287,13 +1405,13 @@ export class Apparatus {
         const flicker = on ? 0.9 + 0.1 * Math.sin(t * 7 + node.group.position.x * 9) : 0;
         node.glowMat.emissiveIntensity = on ? (0.35 + power * 1.5) * flicker : 0.04;
         node.glowMat.color.setHex(on ? 0x5a2c05 : 0x2a1608);
-        if (node.ledMat) node.ledMat.emissiveIntensity = on ? 2.2 : 0.05;
-      } else if (node.kind === 'burette' && node.buretteLiquid) {
+        if (node.ledMat) node.ledMat.emissiveIntensity = on && power > 0 ? 2.2 : 0.05;
+        node.setMantle({ on, power });
+      } else if (node.kind === 'burette') {
         const vol = node.burette?.volume || 0;
-        const h = 0.72 * (vol / 50);
-        node.buretteLiquid.visible = h > 0.004;
-        node.buretteLiquid.scale.y = Math.max(0.001, h);
-        node.buretteLiquid.position.y = 0.3 + h / 2;
+        const open = node.burette?.open || 0;
+        const into = open && vol > 0 ? this.vesselUnderBurette(node) : null;
+        node.setBurette(vol, open, into && into.group.position.y - node.group.position.y + 0.01);
       }
       for (const ring of node.portRings) {
         if (ring.visible) ring.material.opacity = 0.62 + 0.38 * Math.sin(t * 6);

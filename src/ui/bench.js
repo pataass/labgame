@@ -87,14 +87,7 @@ export class BenchPanel {
       } else if (action === 'disconnect') {
         apparatus.disconnect(btn.dataset.conn);
       } else if (action === 'heater-toggle' && sel?.mantle) {
-        sel.mantle.on = !sel.mantle.on;
-        apparatus.syncToState(true);
-        game.commit();
-        if (sel.mantle.on) {
-          const v = apparatus.vesselOnMantle(sel);
-          if (v) game.notify(`Mantle ON at ${Math.round(sel.mantle.power * 100)}% power.`, 'amber', 'HEATING');
-          else game.notify('The mantle is on. Place a flask in the nest.', 'amber', 'HEATING');
-        }
+        apparatus.toggleMantle(sel);
       } else if (action === 'burette-fill' && sel) {
         sim.fillBurette(sel);
       } else if (action === 'titrate' && sel) {
@@ -160,20 +153,7 @@ export class BenchPanel {
   }
 
   _vesselNearBurette(burette) {
-    let best = null;
-    let bestD = Infinity;
-    for (const n of this.ctx.apparatus.nodes.values()) {
-      if (n.kind !== 'vessel') continue;
-      const d = Math.hypot(
-        n.group.position.x - burette.group.position.x,
-        n.group.position.z - burette.group.position.z
-      );
-      if (d < 0.78 && d < bestD) {
-        best = n;
-        bestD = d;
-      }
-    }
-    return best;
+    return this.ctx.apparatus.vesselNearBurette(burette);
   }
 
   _signature() {
@@ -317,7 +297,7 @@ export class BenchPanel {
         ${reading('Height on the rod', 'clamp-cm', cm(c.height), 'cm', 'lead')}
         <div class="reading"><dt>Holds</dt><dd class="name">${glass ? esc(shortTitle(glass)) : 'nothing'}</dd></div>
       </dl>
-      <input type="range" min="${STAND.low}" max="${STAND.high}" step="0.01" value="${c.height}" data-ref="clamp-height" aria-label="Height on the rod" />
+      <input type="range" min="${STAND.low}" max="${STAND.high}" step="0.005" value="${c.height}" data-ref="clamp-height" aria-label="Height on the rod" />
       ${glass ? '' : `<label class="field" style="margin-top:14px">Swing the arm<input type="range" min="-180" max="180" step="5" value="${swing}" data-ref="clamp-swing" /></label>`}
       <p class="sel-note">${glass ? 'The glassware moves up and down with the clamp.' : 'Drag the clamp onto a flask neck, condenser or column to hold it.'}</p>
       <div class="btn-row">
@@ -341,7 +321,7 @@ export class BenchPanel {
     this.refs = {
       temp: q('temp'), volume: q('volume'), ph: q('ph'), fourth: q('fourth'), fourthLabel: q('fourth-label'), fill: q('fill'),
       composition: q('composition'), vesselHint: q('vessel-hint'), emptyBtn: q('empty-btn'),
-      powerLabel: q('power-label'), target: q('target'), heaterBtn: q('heater-btn'), mantleVessel: q('mantle-vessel'),
+      powerLabel: q('power-label'), power: q('power'), target: q('target'), heaterBtn: q('heater-btn'), mantleVessel: q('mantle-vessel'),
       buretteVol: q('burette-vol'), buretteVessel: q('burette-vessel'), fillBtn: q('fill-btn'),
       titrateBtns: [...this.el.querySelectorAll('[data-ref="titrate-btn"]')],
       clampCm: q('clamp-cm'), clampHeight: q('clamp-height'),
@@ -393,7 +373,7 @@ export class BenchPanel {
       let hint = '';
       if (sel.boiling) hint = 'Boiling. The vapour goes to the receiver.';
       else if (mantle && mantle.mantle.on) hint = `Heating at ${Math.round(mantle.mantle.power * 100)}% power.`;
-      else if (mantle) hint = 'On the mantle. Select the mantle to switch the heater on.';
+      else if (mantle) hint = 'On the mantle. Use the switch and the dial on its front.';
       else hint = 'Drag it onto a heating mantle to heat it.';
       if (a.pressure > 0.05) hint = `Pressure ${f2(a.pressure)} bar. ${a.pressure > 0.5 ? 'The vessel is sealed. Remove the stopper or open a joint.' : hint}`;
       r.vesselHint.textContent = hint;
@@ -404,6 +384,7 @@ export class BenchPanel {
       const v = apparatus.vesselOnMantle(sel);
       const power = Math.round((sel.mantle?.power ?? 0.7) * 100);
       if (r.powerLabel) r.powerLabel.innerHTML = `${power}<small>%</small>`;
+      if (r.power && document.activeElement !== r.power) r.power.value = power; // the dial may have been turned on the mantle
       if (r.target) r.target.textContent = f0(22 + 1.5 * power);
       if (r.heaterBtn) {
         r.heaterBtn.textContent = sel.mantle?.on ? 'Turn heater off' : 'Turn heater on';

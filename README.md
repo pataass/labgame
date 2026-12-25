@@ -47,7 +47,8 @@ The .exe is a single portable file that needs no installation or network. It kee
    - Drag pieces out of the "In stock" list straight onto the bench.
    - Drag a clamp onto a retort stand's rod, or onto a flask neck, condenser or column up to 190 mm from a rod. Glassware it holds stays at that height and moves when you slide the clamp. "Let go" sets it down.
    - In first person, press E on a retort stand to pick it up with its clamps on, or on a single clamp to move it.
-   - Use the bench panel to switch the mantle on/off and set power, empty or remove vessels, fill/titrate with the burette, and unsnap joints.
+   - Work the machines directly: click a switch or key, and drag or scroll a knob. This covers the mantle's switch and dial, the burette's funnel and stopcock, the lab jack, and all keys of the balance, pH meter and UV-Vis. While walking, use E and the mouse wheel.
+   - The bench panel can also switch the mantle on/off and set power, empty or remove vessels, fill/titrate with the burette, and unsnap joints.
    - Heating a sealed apparatus builds overpressure and pops the stopper with a warning.
 5. **Label printer** – fill in name, formula, declared value (purity / concentration / pH), batch ID and GHS pictograms. Declared values are checked against the bottle's real measured contents at shipping.
 6. **Contracts → Inspect and ship** – inspection runs nine checks (identity, volume, assay, label present, name, formula, declared value, hazard set, batch ID). Passing pays the reward and unlocks new glassware and orders.

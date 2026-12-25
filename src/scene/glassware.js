@@ -6,10 +6,10 @@
    ============================================================ */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARM_SLOPE_DEG, baseId, DIMS, MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
+import { ARM_SLOPE_DEG, baseId, BURETTE, DIMS, GLASS_SCALE, MODEL_MM as MM, NEST, NS, RIM_ABOVE_PORT } from '../data/glassDims.js';
 import { analyzeContents } from '../sim/chemistry.js';
 import { brandPlate, loadLogoInk } from './brandLogos.js';
-import { REACH, STAND } from './clamping.js';
+import { OPEN_JAW, REACH, STAND } from './clamping.js';
 import { MAT } from './labVisuals.js';
 import { addModel, latheGeometry } from './modelKit.js';
 import { JACK_REST } from './seating.js';
@@ -371,13 +371,13 @@ const PRINT_RES = 16; // canvas pixels per millimetre
 const printCache = new Map();
 
 /** Canvas print, w x h mm. draw(ctx, logo) works in mm with (0, 0) in the centre. */
-function printMaterial(key, w, h, draw) {
+function printMaterial(key, w, h, draw, res = PRINT_RES) {
   if (printCache.has(key)) return printCache.get(key);
   const c = document.createElement('canvas');
-  c.width = Math.round(w * PRINT_RES);
-  c.height = Math.round(h * PRINT_RES);
+  c.width = Math.round(w * res);
+  c.height = Math.round(h * res);
   const ctx = c.getContext('2d');
-  ctx.setTransform(PRINT_RES, 0, 0, PRINT_RES, c.width / 2, c.height / 2);
+  ctx.setTransform(res, 0, 0, res, c.width / 2, c.height / 2);
   ctx.fillStyle = INK;
   ctx.strokeStyle = INK;
   ctx.textBaseline = 'middle';
@@ -422,8 +422,8 @@ function patchGeometry(w, h, surf, nu = 28, nv = 28) {
   return g;
 }
 
-function addPrint(group, key, w, h, surf, draw) {
-  const mesh = addMesh(group, cached(`print:${key}`, () => patchGeometry(w, h, surf)), printMaterial(key, w, h, draw), ORDER.print);
+function addPrint(group, key, w, h, surf, draw, res) {
+  const mesh = addMesh(group, cached(`print:${key}`, () => patchGeometry(w, h, surf)), printMaterial(key, w, h, draw, res), ORDER.print);
   mesh.name = `print-${key}`;
   mesh.raycast = () => {};
   return mesh;
@@ -472,7 +472,26 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, r);
 }
 
-/** Capacity, logo and writing patch in one row on the equator, as on the SIMAX flask. */
+/** Every graduation of a vessel: volume, height on the glass, and whether it carries a number. */
+const gradation = ({ from, to, step, label }, model) =>
+  Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step)
+    .map((mL) => ({ mL, y: model.levelFor(mL), major: mL % label === 0 }));
+
+/** Tick marks with numbers, x to the right of a spine at sx. yOf gives the print height of a mark. */
+function drawGradation(ctx, marks, yOf, { sx, tick, size, line }) {
+  ctx.lineWidth = line;
+  ctx.beginPath();
+  ctx.moveTo(sx, yOf(marks[marks.length - 1].y));
+  ctx.lineTo(sx, yOf(marks[0].y));
+  for (const m of marks) {
+    ctx.moveTo(sx - line / 2, yOf(m.y));
+    ctx.lineTo(sx + tick * (m.major ? 1 : 0.55), yOf(m.y));
+  }
+  ctx.stroke();
+  for (const m of marks) if (m.major) text(ctx, String(m.mL), sx + tick * 1.15, yOf(m.y), size, { align: 'left' });
+}
+
+/** Capacity and logo on the equator, with the volume scale to the right of them. */
 function printRoundFlask(group, def, model) {
   const D = model.dims.od;
   const R = D / 2;
@@ -487,12 +506,14 @@ function printRoundFlask(group, def, model) {
     text(ctx, `${def.capacity} ml`, (x0 + x1) / 2, 0, size);
     const lw = arcAt(0.184) - arcAt(0.01);
     logo(def.brand, (arcAt(0.184) + arcAt(0.01)) / 2, 0, lw, lw);
-    const pw = arcAt(0.38) - arcAt(0.234);
-    ctx.globalAlpha = 0.86;
-    roundRect(ctx, arcAt(0.234), -D * 0.066, pw, D * 0.13, 1.2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
   });
+  const marks = gradation(model.dims.scale, model);
+  const k = D / 85;
+  const scale = addPrint(group, `${def.id}:scale`, 20 * k, R * 1.75, surf.at, (ctx) => {
+    drawGradation(ctx, marks, surf.yOf, { sx: -4 * k, tick: 5 * k, size: 3.6 * k, line: 0.4 * k });
+    text(ctx, 'ml', 2 * k, surf.yOf(marks[marks.length - 1].y) - 3.6 * k, 2.6 * k);
+  });
+  scale.rotation.y = 0.68;
   const n = model.dims.neck / 2;
   addPrint(group, `${def.id}:ns`, 24, 5, tubeSurface(n, neckTop(model.dims) - 5), (ctx) => {
     text(ctx, model.dims.joint, 0, 0, 3.6);
@@ -503,9 +524,9 @@ function printRoundFlask(group, def, model) {
 function printScaleVessel(group, def, model) {
   const d = model.dims;
   const k = d.od / 85;
-  const marks = d.marks.map((mL) => ({ mL, y: model.levelFor(mL) }));
-  const y0 = d.height * 0.34;
-  const h = d.height * 0.6;
+  const marks = gradation(d.scale, model);
+  const y0 = d.height * 0.4;
+  const h = d.height * 0.78;
   const w = d.od * 0.92;
   const surf = profileSurface(model.outer, y0);
   addPrint(group, `${def.id}:scale`, w, h, surf.at, (ctx, logo) => {
@@ -527,19 +548,8 @@ function printScaleVessel(group, def, model) {
     text(ctx, `LOT CW-${def.capacity}`, lx, patchTop + 15.3 * k, 2.3 * k);
     // scale
     const sx = 1.5 * k;
-    const top = surf.yOf(marks[marks.length - 1].y);
-    const bottom = surf.yOf(marks[0].y);
-    ctx.lineWidth = 0.5 * k;
-    ctx.beginPath();
-    ctx.moveTo(sx, top);
-    ctx.lineTo(sx, bottom);
-    for (const m of marks) {
-      ctx.moveTo(sx - 0.25 * k, surf.yOf(m.y));
-      ctx.lineTo(sx + 6.5 * k, surf.yOf(m.y));
-    }
-    ctx.stroke();
-    for (const m of marks) text(ctx, String(m.mL), sx + 7.5 * k, surf.yOf(m.y), 4.3 * k, { align: 'left' });
-    text(ctx, 'APPROX', sx + 1 * k, bottom - 1.6 * k, 1.6 * k, { align: 'left' });
+    drawGradation(ctx, marks, surf.yOf, { sx, tick: 6.5 * k, size: 4.3 * k, line: 0.4 * k });
+    text(ctx, 'APPROX', sx, surf.yOf(marks[marks.length - 1].y) - 2.4 * k, 1.8 * k, { align: 'left' });
   });
 }
 
@@ -930,51 +940,126 @@ function heatingCloth() {
   return clothMaps;
 }
 
-/** Heating mantle on a support stand, high enough for a full-size receiver to hang beside it. */
+/** Printed control panel of the mantle, 0.38 x 0.34 model units. */
+let mantlePanel = null;
+function mantlePanelMaterial() {
+  if (mantlePanel) return mantlePanel;
+  const c = document.createElement('canvas');
+  c.width = 760;
+  c.height = 680;
+  const ctx = c.getContext('2d');
+  ctx.setTransform(2000, 0, 0, -2000, 380, 340); // model units, y up
+  const label = (str, x, y, size) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(0.001, -0.001);
+    ctx.font = `600 ${size * 1000}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(str, 0, 0);
+    ctx.restore();
+  };
+  ctx.fillStyle = '#e9ecec';
+  ctx.fillRect(-0.19, -0.17, 0.38, 0.34);
+  ctx.fillStyle = ctx.strokeStyle = '#1a2026';
+  for (let i = 0; i <= 20; i++) {
+    const a = MANTLE_DIAL.angle(i / 20);
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    ctx.lineWidth = i % 2 ? 0.0014 : 0.0028;
+    ctx.beginPath();
+    ctx.moveTo(MANTLE_DIAL.x + cos * 0.064, MANTLE_DIAL.y + sin * 0.064);
+    ctx.lineTo(MANTLE_DIAL.x + cos * (i % 2 ? 0.071 : 0.076), MANTLE_DIAL.y + sin * (i % 2 ? 0.071 : 0.076));
+    ctx.stroke();
+    if (i % 2 === 0) label(String(i / 2), MANTLE_DIAL.x + cos * 0.089, MANTLE_DIAL.y + sin * 0.089, 0.019);
+  }
+  label('POWER', -0.142, 0.142, 0.015);
+  label('HEAT', -0.068, 0.142, 0.015);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  mantlePanel = new THREE.MeshStandardMaterial({ map, roughness: 0.5 });
+  return mantlePanel;
+}
+/** Where the power dial sits on the panel, and the angle of its pointer for 0..1. */
+const MANTLE_DIAL = { x: 0.082, y: 0.03, angle: (p) => Math.PI * (1.25 - 1.5 * p) };
+
+/**
+ * Heating mantle after the Electrothermal EM series: a tapered moulded tub with an
+ * aluminium rim and a console with neon lamps, a rocker switch and a power dial.
+ */
 function buildMantle(def) {
   const group = new THREE.Group();
   const rimY = (NEST.bottom + NEST.rim) * MM;
-  const bodyBase = 0.27;
-  const R = 0.32;
   const rimR = NEST.rimRadius * MM;
   const nestR = NEST.radius * MM;
-  const py = bodyBase + 0.135; // control panel
-  const face = R + 0.032;
+  const consoleAt = { y: 0.262, z: 0.5215, rx: -0.0973 };
   addModel(group, 'mantle', (k) => {
-    // stand: weighted base, three legs, tray
-    k.lathe(MAT.graphite, [[0, 0.006], [0.312, 0.006], [0.33, 0.012], [0.332, 0.02], [0.32, 0.03], [0.05, 0.036], [0, 0.036]], { seg: 64 });
-    k.lathe(MAT.steel, [[0, bodyBase - 0.022], [0.285, bodyBase - 0.022], [0.302, bodyBase - 0.016], [0.302, bodyBase - 0.004], [0, bodyBase - 0.004]], { seg: 64 });
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
-      const [x, z] = [Math.cos(a) * 0.25, Math.sin(a) * 0.25];
-      k.cyl(MAT.steel, 0.015, 0.015, bodyBase - 0.045, x, bodyBase / 2 + 0.006, z, { seg: 20 });
-      k.cyl(MAT.graphite, 0.022, 0.026, 0.02, x, 0.04, z, { seg: 20 });
-      k.cyl(MATERIALS.rubber, 0.028, 0.03, 0.01, x * 1.12, 0.005, z * 1.12, { seg: 20 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      k.cyl(MATERIALS.rubber, 0.03, 0.034, 0.03, Math.cos(a) * 0.36, 0.015, Math.sin(a) * 0.36, { seg: 20 });
     }
-    k.cyl(MAT.steel, 0.007, 0.007, 0.43, 0, 0.13, 0.125, { axis: 'x', seg: 12 });
-    // enamelled housing with a cobalt band, vents and a steel rim
-    k.lathe(MAT.enamel, [[0.001, bodyBase], [R - 0.02, bodyBase], [R - 0.004, bodyBase + 0.008], [R, bodyBase + 0.022], [R, rimY - 0.075]], { seg: 72 });
-    k.lathe(MAT.cobalt, [[R, rimY - 0.076], [R + 0.003, rimY - 0.074], [R + 0.003, rimY - 0.052], [R, rimY - 0.05]], { seg: 72 });
-    k.lathe(MAT.enamel, [[R, rimY - 0.051], ...Array.from({ length: 11 }, (_, i) => [R - 0.045 + 0.045 * Math.cos((i / 10) * Math.PI / 2), rimY - 0.046 + 0.046 * Math.sin((i / 10) * Math.PI / 2)])], { seg: 72 });
-    k.lathe(MAT.steel, [[R - 0.044, rimY - 0.004], [R - 0.046, rimY], [rimR + 0.012, rimY], [rimR + 0.002, rimY - 0.005], [rimR + 0.002, rimY - 0.03]], { seg: 72 });
-    for (let i = 0; i < 44; i++) {
-      const a = (i / 44) * Math.PI * 2;
-      if (Math.cos(a) > 0.72) continue; // behind the panel
-      k.box(MAT.graphite, 0.011, 0.05, 0.004, Math.sin(a) * R, bodyBase + 0.055, Math.cos(a) * R, { r: 0.002, ry: a });
+    // pale base tray, tapered tub, rolled shoulder and the metal ring around the nest
+    k.lathe(MAT.whitePlastic, [[0, 0.028], [0.43, 0.028], [0.452, 0.04], [0.458, 0.1], [0.45, 0.106], [0, 0.106]], { seg: 80 });
+    const shoulder = Array.from({ length: 11 }, (_, i) => [0.36 + 0.04 * Math.cos((i / 10) * Math.PI / 2), rimY - 0.04 + 0.04 * Math.sin((i / 10) * Math.PI / 2)]);
+    k.lathe(MAT.mantleBlue, [[0.44, 0.106], [0.452, 0.112], [0.452, 0.15], [0.444, 0.16], ...shoulder, [0.262, rimY], [0.258, rimY - 0.006]], { seg: 80 });
+    k.lathe(MAT.steel, [[0.262, rimY - 0.012], [0.256, rimY + 0.003], [rimR + 0.012, rimY + 0.003], [rimR + 0.002, rimY - 0.005], [rimR + 0.002, rimY - 0.04]], { seg: 80 });
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      if (Math.cos(a) > 0.6) continue; // behind the console
+      k.box(MAT.graphite, 0.012, 0.036, 0.004, Math.sin(a) * 0.4555, 0.07, Math.cos(a) * 0.4555, { r: 0.002, ry: a });
     }
-    // control panel: dial with a printed scale, rocker switch, mains cable at the back
-    k.box(MAT.graphite, 0.37, 0.16, 0.08, 0, py, R - 0.01, { r: 0.012 });
-    k.lathe(MAT.steel, [[0.041, 0], [0.041, 0.004], [0.036, 0.006]], { x: -0.112, y: py, z: face - 0.002, rx: Math.PI / 2 });
-    k.lathe(MAT.enamel, [[0.034, 0], [0.034, 0.006], [0.028, 0.01], [0.026, 0.034], [0.023, 0.038], [0, 0.038]], { x: -0.112, y: py, z: face - 0.002, rx: Math.PI / 2 });
-    k.box(MAT.cobalt, 0.006, 0.024, 0.004, -0.112, py + 0.012, face + 0.036, { r: 0.001 });
-    for (let i = 0; i <= 10; i++) {
-      const a = Math.PI * (1.25 - i * 0.15);
-      k.box(MAT.paper, i % 5 ? 0.007 : 0.011, 0.0026, 0.001, -0.112 + Math.cos(a) * 0.053, py + Math.sin(a) * 0.053, face - 0.0018, { r: 0, rz: a });
-    }
-    k.box(MATERIALS.rubber, 0.034, 0.05, 0.008, 0.147, py - 0.022, face, { r: 0.003 });
-    k.box(MAT.cobalt, 0.024, 0.04, 0.008, 0.147, py - 0.022, face + 0.004, { r: 0.003, rx: 0.14 });
-    k.cyl(MATERIALS.rubber, 0.014, 0.014, 0.03, 0.1, bodyBase + 0.04, -R - 0.002, { axis: 'z', seg: 16 });
+    // console
+    k.prism(MAT.whitePlastic, [[0.3, 0.03], [0.552, 0.03], [0.548, 0.075], [0.3, 0.075]], 0.47, { bevel: 0.008 });
+    k.prism(MAT.mantleBlue, [[0.28, 0.07], [0.54, 0.07], [0.5, 0.47], [0.44, 0.5], [0.28, 0.5]], 0.45, { bevel: 0.014 });
+    for (const x of [-0.17, 0.17]) k.cyl(MAT.graphite, 0.01, 0.01, 0.008, x, 0.053, 0.551, { axis: 'z', seg: 16 });
+    k.at(consoleAt, () => {
+      k.lathe(MAT.graphite, [[0.05, 0], [0.05, 0.006], [0.046, 0.008], [0, 0.008]], { x: MANTLE_DIAL.x, y: MANTLE_DIAL.y, z: 0.006, rx: Math.PI / 2 });
+      for (const x of [-0.142, -0.068]) k.lathe(MAT.steel, [[0.021, 0], [0.021, 0.006], [0.016, 0.009]], { x, y: 0.108, z: 0.006, rx: Math.PI / 2, seg: 28 });
+      k.box(MATERIALS.rubber, 0.05, 0.078, 0.01, -0.142, 0.03, 0.008, { r: 0.003 });
+    });
+    // mains cable at the back
+    k.cyl(MATERIALS.rubber, 0.022, 0.022, 0.05, 0.12, 0.066, -0.455, { axis: 'z', seg: 16 });
+    k.tube(MATERIALS.rubber, [[0.12, 0.066, -0.47], [0.12, 0.05, -0.55], [0.17, 0.014, -0.62], [0.27, 0.012, -0.64]], 0.011, { seg: 8 });
   });
+  const panel = new THREE.Group();
+  panel.position.set(0, consoleAt.y, consoleAt.z);
+  panel.rotation.x = consoleAt.rx;
+  group.add(panel);
+  const face = new THREE.Mesh(cached('mantle:face', () => new THREE.PlaneGeometry(0.38, 0.34)), mantlePanelMaterial());
+  face.position.z = 0.006;
+  panel.add(face);
+  nameplate(panel, def.brand, 'Heating mantle', '450 °C, 230 V', 0.17, -0.088, -0.105, 0.0075, '#12263a');
+
+  const knob = new THREE.Group(); // pointer up at rotation 0
+  knob.position.set(MANTLE_DIAL.x, MANTLE_DIAL.y, 0.012);
+  addModel(knob, 'mantle:knob', (k) => {
+    k.lathe(MAT.capBlack, [[0.046, 0], [0.046, 0.012], [0.04, 0.018], [0.037, 0.05], [0.033, 0.055], [0, 0.055]], { rx: Math.PI / 2, seg: 40 });
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      k.box(MAT.capBlack, 0.006, 0.006, 0.034, Math.cos(a) * 0.0385, Math.sin(a) * 0.0385, 0.034, { r: 0.002, rz: a });
+    }
+    k.box(MAT.paper, 0.006, 0.036, 0.003, 0, 0.018, 0.0555, { r: 0 });
+    k.box(MAT.paper, 0.006, 0.004, 0.012, 0, 0.0445, 0.007, { r: 0 });
+  });
+  const rocker = new THREE.Group();
+  rocker.position.set(-0.142, 0.03, 0.012);
+  addModel(rocker, 'mantle:rocker', (k) => {
+    k.box(MAT.capBlack, 0.036, 0.062, 0.018, 0, 0, 0, { r: 0.004 });
+    k.box(MAT.paper, 0.003, 0.014, 0.001, 0, 0.018, 0.0092, { r: 0 });
+    k.add(MAT.paper, new THREE.TorusGeometry(0.0065, 0.0012, 6, 20), { y: -0.018, z: 0.0092 });
+  });
+  const lamp = (x, colour) => {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x5a4a40, emissive: colour, emissiveIntensity: 0, roughness: 0.25 });
+    const m = new THREE.Mesh(cached('mantle:lamp', () => new THREE.SphereGeometry(0.016, 20, 14)), mat);
+    m.scale.z = 0.6;
+    m.position.set(x, 0.108, 0.012);
+    panel.add(m);
+    return mat;
+  };
+  const powerLamp = lamp(-0.142, 0x59ff7a);
+  const ledMat = lamp(-0.068, 0xff7a1c);
+  panel.add(knob, rocker);
+
   // heating cloth: the cup itself
   const glowMat = new THREE.MeshStandardMaterial({ ...heatingCloth(), color: 0x2a1608, emissive: 0xff7a1c, emissiveIntensity: 0.05, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   const cup = cached('mantle:cup', () => {
@@ -988,78 +1073,115 @@ function buildMantle(def) {
     return new THREE.LatheGeometry(pts, 48);
   });
   group.add(new THREE.Mesh(cup, glowMat));
-  const ledMat = new THREE.MeshStandardMaterial({ color: 0x4a1c08, emissive: 0xff7a1c, emissiveIntensity: 0.0 });
-  const led = new THREE.Mesh(cached('mantle:led', () => new THREE.SphereGeometry(0.0085, 16, 12)), ledMat);
-  led.position.set(0.147, py + 0.044, face - 0.001);
-  group.add(led);
-  nameplate(group, def.brand, 'Heating mantle', '450 °C, 230 V', 0.17, 0.026, py, face - 0.0008);
-  return { group, ports: [], glowMat, ledMat };
+
+  const setMantle = ({ on, power }) => {
+    knob.rotation.z = MANTLE_DIAL.angle(power) - Math.PI / 2;
+    rocker.rotation.x = on ? -0.16 : 0.16;
+    powerLamp.emissiveIntensity = on ? 1.6 : 0;
+  };
+  setMantle({ on: false, power: 0.7 });
+  const controls = [
+    { id: 'mantleSwitch', parent: panel, pos: [-0.142, 0.03, 0.03], size: [0.064, 0.09, 0.05] },
+    { id: 'mantleDial', parent: panel, pos: [MANTLE_DIAL.x, MANTLE_DIAL.y, 0.04], size: [0.14, 0.14, 0.07] },
+  ];
+  return { group, ports: [], glowMat, ledMat, setMantle, controls };
 }
 
-/** Burette on its stand. Shortened to fit the room: a real 50 mL burette would be 4 units tall. */
+/** Burette on its stand. The stand is behind the tube, so a flask fits under the tip. */
 function buildBurette(def) {
   const group = new THREE.Group();
+  const B = BURETTE;
+  const rodZ = B.rodZ * MM;
+  const cockY = B.cock * MM;
   addModel(group, 'burette:stand', (k) => {
-    k.box(MATERIALS.castIron, 0.3, 0.025, 0.22, 0, 0.0155, 0, { r: 0.008 });
-    for (const x of [-0.12, 0.12]) for (const z of [-0.08, 0.08]) k.cyl(MATERIALS.rubber, 0.014, 0.016, 0.006, x, 0.003, z, { seg: 16 });
-    k.cyl(MAT.steel, 0.022, 0.026, 0.016, -0.105, 0.034, -0.04);
-    k.cyl(MAT.steel, 0.012, 0.012, 1.05, -0.105, 0.555, -0.04, { seg: 20 });
-    // holder: boss on the rod, arm and a sprung ring around the tube
-    k.box(MATERIALS.zinc, 0.045, 0.05, 0.045, -0.105, 0.98, -0.04, { r: 0.008 });
-    k.cyl(MAT.steel, 0.007, 0.007, 0.03, -0.105, 0.98, -0.075, { axis: 'z', seg: 12 });
-    k.box(MAT.steel, 0.012, 0.03, 0.006, -0.105, 0.98, -0.092, { r: 0.002 });
-    k.cyl(MAT.steel, 0.008, 0.008, 0.055, -0.06, 0.98, -0.03, { axis: 'x', seg: 14 });
-    k.add(MATERIALS.zinc, latheGeometry([[0.032, -0.012], [0.038, -0.012], [0.038, 0.012], [0.032, 0.012], [0.032, -0.012]], 36, 0.5, 5.3), { y: 0.98 });
-  });
-  addGlass(group, 'burette:tube', () => shell(turned([[1.6, 36], [2.4, 46], [2.8, 50], [5.4, 58], [6, 62], [6, 203], [6.4, 206], [10.5, 216], [11, 218]]), 1), 36);
-  const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 20), MATERIALS.frost);
-  valve.position.y = 0.272;
-  group.add(valve);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 12), MATERIALS.rubber);
-  handle.rotation.x = Math.PI / 2;
-  handle.position.set(0, 0.272, 0.02);
-  group.add(handle);
-  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.022, 0.014), MATERIALS.rubber);
-  lever.position.set(0, 0.272, 0.085);
-  group.add(lever);
-  // 0 at the top, 50 at the stopcock; the bore is cylindrical, so the scale is linear
-  const yOf = (mL) => 60 + (144 * (50 - mL)) / 50;
-  addPrint(group, 'burette:scale', 15, 150, tubeSurface(6, 132), (ctx) => {
-    ctx.lineWidth = 0.22;
-    ctx.beginPath();
-    for (let mL = 0; mL <= 50; mL++) {
-      const y = 132 - yOf(mL);
-      const len = mL % 10 === 0 ? 5 : mL % 5 === 0 ? 3.8 : 2.4;
-      ctx.moveTo(-1.5, y);
-      ctx.lineTo(-1.5 + len, y);
+    k.box(MATERIALS.castIron, 0.8, 0.04, 0.46, 0, 0.026, rodZ - 0.1, { r: 0.012 });
+    for (const x of [-0.35, 0.35]) for (const z of [-0.28, 0.08]) k.cyl(MATERIALS.rubber, 0.024, 0.028, 0.008, x, 0.004, rodZ + z, { seg: 16 });
+    k.cyl(MAT.steel, 0.034, 0.042, 0.03, 0, 0.058, rodZ);
+    k.cyl(MAT.steel, 0.022, 0.022, 2.96, 0, 1.52, rodZ, { seg: 24 });
+    // two sprung holders on boss heads
+    for (const y of [1.55, 2.6]) {
+      k.box(MATERIALS.zinc, 0.075, 0.08, 0.075, 0, y, rodZ, { r: 0.012 });
+      k.cyl(MAT.steel, 0.01, 0.01, 0.05, 0.06, y, rodZ, { axis: 'x', seg: 12 });
+      k.box(MAT.steel, 0.008, 0.05, 0.02, 0.088, y, rodZ, { r: 0.003 });
+      k.cyl(MAT.steel, 0.011, 0.011, -rodZ - 0.05, 0, y, (rodZ - 0.05) / 2, { axis: 'z', seg: 14 });
+      k.add(MATERIALS.vinyl, latheGeometry([[0.0395, -0.018], [0.05, -0.018], [0.05, 0.018], [0.0395, 0.018], [0.0395, -0.018]], 36, 0.5, 5.3), { y });
     }
-    ctx.stroke();
-    for (let mL = 0; mL <= 50; mL += 5) text(ctx, String(mL), 4, 132 - yOf(mL), 2.6, { align: 'left' });
   });
-  addPrint(group, `${def.id}:brand`, 8, 24, (u, v) => tubeSurface(6, 172)(u - 6.5, v), (ctx, logo) => {
+  addGlass(group, 'burette:tube', () => shell(turned([
+    [1.6, B.tip], [2.4, B.tip + 11], [2.8, B.cock - 9], [2.8, B.cock + 9], [B.r - 1, B.full - 9], [B.r, B.full - 5], [B.r, B.zero + 14], [B.r + 0.5, B.zero + 17], [12, B.zero + 28], [12.4, B.zero + 31],
+  ]), B.wall), 36);
+  const barrel = new THREE.Mesh(cached('burette:barrel', () => new THREE.CylinderGeometry(0.036, 0.036, 0.1, 24).rotateX(Math.PI / 2)), MATERIALS.frost);
+  barrel.position.y = cockY;
+  group.add(barrel);
+  const tap = new THREE.Group(); // PTFE plug with its lever: across the tube is closed
+  tap.position.y = cockY;
+  addModel(tap, 'burette:tap', (k) => {
+    k.cyl(MAT.whitePlastic, 0.02, 0.024, 0.15, 0, 0, 0.012, { axis: 'z', seg: 24 });
+    k.box(MAT.cobalt, 0.16, 0.03, 0.022, 0, 0, 0.094, { r: 0.008 });
+  });
+  group.add(tap);
+  // 0 at the top, 50 above the stopcock; the bore is cylindrical, so the scale is linear
+  const mid = (B.zero + B.full) / 2;
+  const yOf = (mL) => mid - (B.full + ((B.zero - B.full) * (50 - mL)) / 50);
+  addPrint(group, 'burette:scale', 17, B.zero - B.full + 12, tubeSurface(B.r, mid), (ctx) => {
+    for (let i = 0; i <= 500; i++) {
+      const len = i % 10 === 0 ? 5 : i % 5 === 0 ? 3.4 : 2;
+      ctx.lineWidth = i % 10 === 0 ? 0.24 : 0.15;
+      ctx.beginPath();
+      ctx.moveTo(-3, yOf(i / 10));
+      ctx.lineTo(-3 + len, yOf(i / 10));
+      ctx.stroke();
+    }
+    for (let mL = 0; mL <= 50; mL++) text(ctx, String(mL), 2.6, yOf(mL), 3, { align: 'left' });
+  }, 10);
+  addPrint(group, `${def.id}:brand`, 9, 40, (u, v) => tubeSurface(B.r, B.zero - 60)(u - 10, v), (ctx, logo) => {
     ctx.save();
     ctx.rotate(-Math.PI / 2);
-    text(ctx, '50 ml', -7, 0, 3);
+    text(ctx, '50 ml  B  ±0,1', -8, 0, 3);
     ctx.restore();
-    logo(def.brand, 0, -5, 7, 7);
+    logo(def.brand, 0, -12, 8, 8);
   });
   const liqMat = new THREE.MeshPhysicalMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.45, roughness: 0.1, depthWrite: false });
-  const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 1, 20), liqMat);
-  liq.renderOrder = ORDER.liquid;
-  liq.visible = false;
-  liq.position.y = 0.3;
-  group.add(liq);
-  return { group, ports: [], buretteLiquid: liq };
+  const column = (r, mat) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r * MM, r * MM, 1, 20), mat);
+    m.renderOrder = ORDER.liquid;
+    m.visible = false;
+    m.raycast = () => {};
+    group.add(m);
+    return m;
+  };
+  const liq = column(B.r - B.wall - 0.1, liqMat);
+  const stream = column(0.7, MAT.stream);
+  const span = (mesh, from, to) => {
+    mesh.scale.y = Math.max(0.001, to - from);
+    mesh.position.y = (from + to) / 2;
+  };
+  /** Level, tap position (0..1), and how far down the liquid runs, in world units, while it flows. */
+  const setBurette = (volume, open, runsTo = null) => {
+    liq.visible = volume > 0.02;
+    span(liq, (B.full - 6) * MM, (B.full + ((B.zero - B.full) * volume) / 50) * MM);
+    tap.rotation.z = open * (Math.PI / 2);
+    stream.visible = runsTo != null;
+    if (stream.visible) {
+      stream.scale.x = stream.scale.z = 0.5 + open;
+      span(stream, runsTo / GLASS_SCALE, B.tip * MM);
+    }
+  };
+  const controls = [
+    { id: 'stopcock', parent: group, pos: [0, cockY, 0.07], size: [0.2, 0.2, 0.12] },
+    { id: 'buretteFill', parent: group, pos: [0, (B.zero + 26) * MM, 0], size: [0.16, 0.12, 0.16] },
+  ];
+  return { group, ports: [], setBurette, controls };
 }
 
 function buildRetortStand(def) {
   const group = new THREE.Group();
-  const { rodZ, rodTop } = STAND;
+  const [rodZ, rodTop] = [STAND.rodZ / GLASS_SCALE, STAND.rodTop / GLASS_SCALE];
   addModel(group, 'retort-stand', (k) => {
     // cast base: a plate with a raised rim, and a boss for the rod
-    k.box(MATERIALS.castIron, 0.52, 0.028, 0.34, 0, 0.02, 0, { r: 0.012 });
-    k.box(MATERIALS.castIron, 0.46, 0.012, 0.28, 0, 0.034, 0, { r: 0.006 });
-    for (const x of [-0.215, 0.215]) for (const z of [-0.125, 0.125]) k.cyl(MATERIALS.rubber, 0.022, 0.026, 0.01, x, 0.005, z, { seg: 20 });
+    k.box(MATERIALS.castIron, 0.66, 0.028, 0.42, 0, 0.02, 0, { r: 0.012 });
+    k.box(MATERIALS.castIron, 0.6, 0.012, 0.36, 0, 0.034, 0, { r: 0.006 });
+    for (const x of [-0.285, 0.285]) for (const z of [-0.165, 0.165]) k.cyl(MATERIALS.rubber, 0.022, 0.026, 0.01, x, 0.005, z, { seg: 20 });
     k.lathe(MATERIALS.castIron, [[0.05, 0.036], [0.044, 0.05], [0.034, 0.066], [0.03, 0.07], [0, 0.07]], { z: rodZ });
     k.cyl(MAT.steel, 0.031, 0.031, 0.014, 0, 0.077, rodZ, { seg: 6 });
     k.cyl(MAT.steel, 0.02, 0.02, rodTop - 0.06, 0, (rodTop + 0.06) / 2 - 0.006, rodZ, { seg: 32 });
@@ -1117,7 +1239,7 @@ function buildClamp() {
     arm.scale.y = length;
     arm.position.x = length / 2;
   };
-  poseArm({ reach: REACH.rest, radius: 0.075, axis: up });
+  poseArm({ reach: REACH.rest / GLASS_SCALE, radius: OPEN_JAW / GLASS_SCALE, axis: up });
   return { group, ports: [], poseArm };
 }
 
@@ -1185,8 +1307,8 @@ function buildLabJack(def) {
     }
     knob.position.set(0, 0.025 + step / 2, 0.18);
   };
-  setHeight(JACK_REST);
-  return { group, ports: [], setHeight };
+  setHeight(JACK_REST / GLASS_SCALE);
+  return { group, ports: [], setHeight, jackKnob: knob, controls: [{ id: 'jackKnob', parent: knob, size: [0.11, 0.11, 0.07] }] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1223,6 +1345,15 @@ function visibleBounds(group) {
 
 export function createGlassware(def) {
   const built = BUILDERS[def.model](def);
+  // The builders work in model units; everything outside this file sees world units.
+  const group = new THREE.Group();
+  built.group.scale.setScalar(GLASS_SCALE);
+  group.add(built.group);
+  built.group = group;
+  for (const p of built.ports) p.localPos.multiplyScalar(GLASS_SCALE);
+  const { poseArm, setHeight } = built;
+  if (poseArm) built.poseArm = (arm) => poseArm({ ...arm, reach: arm.reach / GLASS_SCALE, radius: arm.radius / GLASS_SCALE });
+  if (setHeight) built.setHeight = (h) => setHeight(h / GLASS_SCALE);
   if (!boundsCache.has(def.id)) boundsCache.set(def.id, visibleBounds(built.group));
   return { liquid: null, liquidSpec: null, bubbles: null, ...built, bounds: boundsCache.get(def.id) };
 }

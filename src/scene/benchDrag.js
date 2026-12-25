@@ -12,8 +12,8 @@ import { REACH } from './clamping.js';
 import { isSupport } from './seating.js';
 import { lowestPoint } from './rig.js';
 
-const NEAR = 55; // pixels between cursor or joint and the joint it will connect to
-const KEEP = 80; // a joint that is already shown is kept a little longer, so it does not flicker
+const NEAR = 40; // pixels between cursor or joint and the joint it will connect to
+const KEEP = 60; // a joint that is already shown is kept a little longer, so it does not flicker
 
 const shortTitle = (n) => n.def.name.split(',')[0];
 
@@ -183,7 +183,7 @@ export class BenchDrag {
       for (const b of others) {
         if (a.p.type === b.p.type || a.p.size !== b.p.size) continue;
         const apart = a.screen.distanceTo(b.screen);
-        const under = a.p.type === 'socket' && b.world.y > a.world.y ? Math.hypot(a.world.x - b.world.x, a.world.z - b.world.z) * 500 : Infinity;
+        const under = a.p.type === 'socket' && b.world.y > a.world.y ? Math.hypot(a.world.x - b.world.x, a.world.z - b.world.z) * 1000 : Infinity;
         const score = Math.min(cursor.distanceTo(b.screen), apart, under);
         const shown = drag.joint?.target === b.n && drag.joint.targetPort === b.p && drag.joint.node === a.n;
         if (score < (shown ? KEEP : NEAR)) pairs.push({ a, b, score: score + apart * 0.01 - (shown ? 25 : 0) });

@@ -1,7 +1,7 @@
 /**
  * Builds furniture and instruments out of many small bevelled parts and merges
  * them into one mesh per material, so a detailed model costs a few draw calls.
- * Units are world units (1 = 200 mm). x, y, z give the centre of a part.
+ * Units are world units (1 = 400 mm; glassware.js models are built at 1 = 200 mm and shrunk). x, y, z give the centre of a part.
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';

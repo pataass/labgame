@@ -53,7 +53,7 @@ const spot = (uid, dy) => ev(({ uid, dy }) => {
   const p = window.CHEMWORKS.apparatus.nodes.get(uid).group.position;
   return [p.x, p.y + dy, p.z];
 }, { uid, dy });
-const rodAt = async (stand, h) => { const p = await spot(stand, h); return [p[0], p[1], p[2] - 0.1]; };
+const rodAt = async (stand, h) => { const p = await spot(stand, h); return [p[0], p[1], p[2] - 0.05]; };
 async function drag(from, to) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -92,9 +92,9 @@ try {
     const b = await (await page.$('[data-action="place"][data-item="clamp"]')).boundingBox();
     return { x: b.x + 40, y: b.y + b.height / 2 };
   };
-  await drag(await button(), await screen(await rodAt(stand, 1.45)));
+  await drag(await button(), await screen(await rodAt(stand, 0.72)));
   let fresh = (await nodes()).find((n) => n.clamp && !all.some((o) => o.uid === n.uid));
-  check('a clamp dragged from the list fits the rod', fresh?.clamp.stand === stand && Math.abs(fresh.clamp.height - 1.45) < 0.08, fresh?.clamp);
+  check('a clamp dragged from the list fits the rod', fresh?.clamp.stand === stand && Math.abs(fresh.clamp.height - 0.72) < 0.05, fresh?.clamp);
   const b = await button();
   await page.mouse.move(b.x, b.y);
   await page.mouse.down();
@@ -110,7 +110,7 @@ try {
   await ev((u) => {
     const a = window.CHEMWORKS.apparatus;
     [...a.nodes.values()].find((n) => n.kind === 'mantle').group.position.x = 0.7;
-    a.nodes.get(u).group.position.set(-0.75, 0, 0);
+    a.nodes.get(u).group.position.set(-0.9, 0, -0.2);
     a._settleAssembly(u);
   }, flask);
   const zone = await ev((u) => {
@@ -118,17 +118,17 @@ try {
     const n = a.nodes.get(u);
     return n.bounds.max.y;
   }, flask);
-  const neckAt = async () => screen(await spot(flask, zone - 0.12));
+  const neckAt = async () => screen(await spot(flask, zone - 0.06));
   const clampSpot = async () => { const p = await spot(c, 0); return screen([p[0], p[1], p[2]]); };
   await drag(await clampSpot(), await neckAt());
   let cl = (await nodes()).find((n) => n.uid === c);
   check('a clamp dragged onto the flask holds it', cl.clamp.grip === flask, cl.clamp);
   await shot('51-clamp-holds-flask.png');
   const y0 = (await nodes()).find((n) => n.uid === flask).y;
-  await ev((u) => { const a = window.CHEMWORKS.apparatus; a.slideClamp(u, a.nodes.get(u).clamp.height + 0.4); a.select(u); }, c);
+  await ev((u) => { const a = window.CHEMWORKS.apparatus; a.slideClamp(u, a.nodes.get(u).clamp.height + 0.2); a.select(u); }, c);
   await sleep(200);
   const y1 = (await nodes()).find((n) => n.uid === flask).y;
-  check('the flask rises with the clamp', Math.abs(y1 - y0 - 0.4) < 0.01, [y0, y1]);
+  check('the flask rises with the clamp', Math.abs(y1 - y0 - 0.2) < 0.01, [y0, y1]);
   await shot('52-clamp-raised.png');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready();
@@ -143,7 +143,7 @@ try {
 
   /* ---- first person ---- */
   await lock();
-  const rod = await rodAt(stand, 1.8);
+  const rod = await rodAt(stand, 0.9);
   await aim([rod[0] + 0.5, 0.9, 1.3], rod);
   let text = await prompt();
   check('first person offers to pick up the stand', /Pick up Retort stand with 3 clamps/.test(text), text);
@@ -166,7 +166,7 @@ try {
   check('it is placed with its three clamps', !!placed && all.filter((n) => n.clamp?.stand === placed.uid).length === 3);
   await ev(() => window.CHEMWORKS.fp.pickupInventoryItem('clamp'));
   await sleep(200);
-  const target = await rodAt(placed.uid, 0.3);
+  const target = await rodAt(placed.uid, 0.15);
   await aim([target[0], 0.7, 1.4], target);
   check('a clamp in hand snaps to the rod', /Fit the clamp/.test(await prompt()), await prompt());
   await shot('56-fp-fit-clamp.png');

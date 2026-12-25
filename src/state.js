@@ -1,5 +1,6 @@
 import { emptyContents } from './sim/chemistry.js';
 import { ITEMS } from './data/catalog.js';
+import { GLASS_SCALE } from './data/glassDims.js';
 import { looseClamp } from './scene/clamping.js';
 import { isSupport, seatHeight } from './scene/seating.js';
 
@@ -66,12 +67,13 @@ export function createInitialState({ name = 'My lab', mode = 'contracts' } = {})
 }
 
 /** The stand every lab starts with, at the back left of the bench, with two clamps on it. */
-function starterStand() {
+function starterStand(size = 1) {
+  const clamp = (height) => ({ ...looseClamp(), stand: 'node-stand-1', height: height * size, reach: looseClamp().reach * size });
   const at = { position: [-1.2, 0, -0.36], quaternion: [0, 0, 0, 1], contents: null };
   return [
     { uid: 'node-stand-1', itemId: 'retortStand', ...at },
-    { uid: 'node-clamp-1', itemId: 'clamp', ...at, clamp: { ...looseClamp(), stand: 'node-stand-1', height: 0.62 } },
-    { uid: 'node-clamp-2', itemId: 'clamp', ...at, clamp: { ...looseClamp(), stand: 'node-stand-1', height: 1.0 } },
+    { uid: 'node-clamp-1', itemId: 'clamp', ...at, clamp: clamp(0.31) },
+    { uid: 'node-clamp-2', itemId: 'clamp', ...at, clamp: clamp(0.5) },
   ];
 }
 
@@ -84,11 +86,11 @@ function addStandAndClamps(s) {
   const owned =
     (s.inventory || []).filter(isStand).reduce((n, e) => n + e.qty, 0) + [...(s.placements || []), s.heldItem].filter(isStand).length;
   if (owned) s.inventory = [...(s.inventory || []), { uid: uid('inv'), itemId: 'clamp', qty: owned * 2 }];
-  s.placements = [...(s.placements || []), ...starterStand()];
+  s.placements = [...(s.placements || []), ...starterStand(1 / GLASS_SCALE)]; // shrinkGlassware() follows
 }
 
 /** Raised when the bench models change, so older saves are refitted once. */
-const GLASSWARE_REV = 3;
+const GLASSWARE_REV = 4;
 const OLD_SEAT = { mantle: 0.14, jack: 0.46 };
 
 /**
@@ -108,7 +110,7 @@ function refitGlassware(s) {
     const vessel = placed
       .filter((v) => kindOf(v.itemId) === 'vessel' && reach(v) < 0.42 && Math.abs(v.position[1] - sy - OLD_SEAT[kind]) < 0.08)
       .sort((a, b) => reach(a) - reach(b))[0];
-    if (vessel) vessel.position = [sx, sy + seatHeight(kind, vessel.itemId), sz];
+    if (vessel) vessel.position = [sx, sy + seatHeight(kind, vessel.itemId) / GLASS_SCALE, sz]; // shrinkGlassware() follows
   }
 
   const slopes = (end) => {
@@ -151,6 +153,45 @@ function refitGlassware(s) {
   }
 }
 
+/**
+ * Up to revision 3 glassware was drawn twice as big. Shrink each setup around its
+ * mantle or stand; loose pieces only change size. A placement that cannot be read
+ * is left for the loader to report.
+ */
+function shrinkGlassware(s) {
+  const placed = (s.placements || []).filter((p) => Array.isArray(p?.position));
+  const kindOf = (p) => ITEMS[p.itemId]?.kind;
+  const setup = new Map(placed.map((p) => [p.uid, new Set([p])]));
+  const join = (a, b) => {
+    const [x, y] = [setup.get(a), setup.get(b)];
+    if (!x || !y || x === y) return;
+    for (const p of y) setup.set(p.uid, x.add(p));
+  };
+  for (const c of s.connections || []) join(c?.a?.uid, c?.b?.uid);
+  for (const p of placed) {
+    if (p.clamp) {
+      join(p.clamp.stand, p.uid);
+      join(p.clamp.grip, p.uid);
+      p.clamp.height *= GLASS_SCALE;
+      p.clamp.reach *= GLASS_SCALE;
+    }
+    if (p.jack) p.jack.height *= GLASS_SCALE;
+    if (!isSupport(kindOf(p))) continue;
+    for (const v of placed) {
+      if (kindOf(v) === 'vessel' && Math.hypot(v.position[0] - p.position[0], v.position[2] - p.position[2]) < 0.06) join(p.uid, v.uid);
+    }
+  }
+  for (const members of new Set(setup.values())) {
+    const all = [...members];
+    const [x0, , z0] = (all.find((p) => kindOf(p) === 'mantle') || all.find((p) => kindOf(p) === 'stand') || all[0]).position;
+    for (const p of all) {
+      const [x, y, z] = p.position;
+      p.position = [x0 + (x - x0) * GLASS_SCALE, y * GLASS_SCALE, z0 + (z - z0) * GLASS_SCALE];
+    }
+  }
+  for (const c of s.heldItem?.clamps || []) c.height *= GLASS_SCALE;
+}
+
 /** Turn the text of a save into a state, refitting saves from older versions. Throws if it cannot be read. */
 export function parseSave(raw) {
   const parsed = JSON.parse(raw);
@@ -158,6 +199,7 @@ export function parseSave(raw) {
   const rev = parsed.glasswareRev || 1;
   if (rev < 2) refitGlassware(parsed);
   if (rev < 3) addStandAndClamps(parsed);
+  if (rev < 4) shrinkGlassware(parsed);
   parsed.glasswareRev = GLASSWARE_REV;
   // Merge in any newly added top-level fields without losing the save.
   const base = createInitialState();

@@ -7,10 +7,11 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/catalog.js';
 import { CONTRACTS } from '../data/contracts.js';
-import { validateShipment, analyzeContents, absorbance540 } from '../sim/chemistry.js';
+import { validateShipment, analyzeContents, absorbance } from '../sim/chemistry.js';
 import { formatMoney } from '../state.js';
 import { createGlassware } from './glassware.js';
 import { brandPlate } from './brandLogos.js';
+import { makeControl } from './controls.js';
 import { buildInto } from './modelKit.js';
 import { brandGradient, drawMark, drawWord } from '../ui/logo.js';
 import {
@@ -34,42 +35,50 @@ const FLOOR_Y = -0.92;
 /*  Screen painters                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Instrument display, laid out on a 256 x 128 grid. */
-function drawLcd(ctx, W, H, { on, title, reading, unit = '', left, right = '', rightColour = '#ffc247' }) {
+/** Instrument LCD, dark segments on grey-green, laid out on a 256 x 128 grid. */
+function drawLcd(ctx, W, H, { on, title, reading, unit = '', left, right = '' }) {
   ctx.save();
   ctx.scale(W / 256, H / 128);
-  const g = ctx.createLinearGradient(0, 0, 256, 128);
-  g.addColorStop(0, on ? '#0c1c4d' : '#0a153a');
-  g.addColorStop(1, on ? '#2a1a5c' : '#1c1444');
-  ctx.fillStyle = g;
+  ctx.fillStyle = on ? '#b4c4a8' : '#4b544b';
   ctx.fillRect(0, 0, 256, 128);
-  ctx.fillStyle = on ? brandGradient(ctx, 0, 256) : '#25305c';
-  ctx.fillRect(0, 0, 256, 4);
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  ctx.font = '600 14px Inter, sans-serif';
-  ctx.fillStyle = on ? '#a9c0ff' : '#8197d6';
-  ctx.fillText(title, 14, 27);
-  ctx.fillStyle = on ? '#ffffff' : '#c3d0fb';
-  ctx.textAlign = 'right';
-  ctx.font = '600 20px Inter, sans-serif';
-  ctx.fillText(unit, 242, 86);
-  const x = unit ? 236 - ctx.measureText(unit).width : 242;
-  ctx.font = '700 52px Inter, sans-serif';
-  ctx.fillText(reading, x, 86, x - 14);
-  ctx.font = '600 13px Inter, sans-serif';
-  ctx.fillStyle = on ? rightColour : '#8197d6';
-  ctx.fillText(right, 242, 114);
-  const used = right ? ctx.measureText(right).width + 12 : 0;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = on ? '#62e6a4' : '#8197d6';
-  ctx.fillText(left, 14, 114, 228 - used);
+  if (on) {
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#16211a';
+    ctx.fillRect(12, 33, 232, 1.5);
+    ctx.textAlign = 'left';
+    ctx.font = '600 14px Inter, sans-serif';
+    ctx.fillText(title, 14, 26);
+    ctx.textAlign = 'right';
+    ctx.font = '600 20px Inter, sans-serif';
+    ctx.fillText(unit, 242, 86);
+    const x = unit ? 236 - ctx.measureText(unit).width : 242;
+    ctx.font = '600 50px "IBM Plex Mono", monospace';
+    ctx.fillText(reading, x, 86, x - 14);
+    ctx.font = '600 13px Inter, sans-serif';
+    ctx.fillText(right, 242, 114);
+    const used = right ? ctx.measureText(right).width + 12 : 0;
+    ctx.textAlign = 'left';
+    ctx.fillText(left, 14, 114, 228 - used);
+  }
   ctx.restore();
 }
 
-const drawBalanceScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: 'Analytical, 0.1 mg', unit: 'g', left: d.status, right: d.tared ? 'Tared' : '' });
-const drawPhScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: 'pH / mV', left: d.status, right: d.mode });
-const drawUvScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: 'UV-Vis, 540 nm', left: d.status, right: d.lid ? 'Lid open' : 'Lid closed' });
+/** Display units of the balance: factor from grams, decimals. */
+const BAL_UNITS = [['g', 1, 4], ['mg', 1000, 1], ['ct', 5, 3]];
+
+const drawBalanceScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: 'Max 220 g   d = 0.1 mg', left: d.status, right: d.tared ? 'NET' : '' });
+const drawPhScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: d.held ? 'HOLD' : 'pH / mV / °C', left: d.status, right: d.note });
+const drawUvScreen = (ctx, W, H, d) => drawLcd(ctx, W, H, { ...d, title: `UV-Vis, ${d.nm} nm`, left: d.status, right: d.lid ? 'Lid open' : 'Lid closed' });
+function drawWavelength(ctx, W, H, { on, nm }) {
+  ctx.fillStyle = on ? '#b4c4a8' : '#4b544b';
+  ctx.fillRect(0, 0, W, H);
+  if (!on) return;
+  ctx.fillStyle = '#16211a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 62px "IBM Plex Mono", monospace';
+  ctx.fillText(`${nm} nm`, W / 2, H / 2 + 4, W - 20);
+}
 
 function drawTerminalScreen(ctx, W, H, d) {
   ctx.save();
@@ -198,6 +207,65 @@ export function createStations(lab, game, apparatus, ctx) {
     return m;
   };
 
+  /** Knobs, switches and keys of the machines, see controls.js. */
+  stations.controls = [];
+  const addControl = (parent, spec) => {
+    const control = makeControl(parent, spec);
+    stations.controls.push(control);
+    return control;
+  };
+
+  /** A key that dips when pressed. `at` is on the face, whose local +z points at the user. */
+  const addKey = (face, { x, y, w, h = w, round = false, mat = MAT.keyGrey, ink = '#1c242b', text, label, press }) => {
+    const key = new THREE.Group();
+    key.position.set(x, y, 0.004);
+    buildInto(key, (k) => {
+      if (round) k.cyl(mat, w / 2, w / 2, 0.012, 0, 0, 0, { axis: 'z', seg: 32 });
+      else k.box(mat, w, h, 0.012, 0, 0, 0, { r: 0.004 });
+    });
+    const [cw, ch] = [Math.round((w / h) * 128), 128];
+    const print = new THREE.Mesh(
+      new THREE.PlaneGeometry(w * 0.92, h * 0.92),
+      new THREE.MeshStandardMaterial({
+        transparent: true, depthWrite: false, roughness: 0.6,
+        map: makeCanvasTexture(`key:${text}:${ink}:${cw}`, cw, ch, (c) => {
+          c.clearRect(0, 0, cw, ch);
+          c.fillStyle = ink;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.font = `700 ${text.length > 3 ? 44 : 56}px Inter, sans-serif`;
+          c.fillText(text, cw / 2, ch / 2 + 2, cw * 0.86);
+        }),
+      })
+    );
+    print.position.z = 0.0065;
+    key.add(print);
+    face.add(key);
+    addControl(face, { pos: [x, y, 0.012], size: [w * 1.12, h * 1.15, 0.03], label, press, part: key });
+  };
+
+  /** A flat console: a group whose local z points out of a sloping face. */
+  const addFace = (g, y, z, rx) => {
+    const face = new THREE.Group();
+    face.position.set(0, y, z);
+    face.rotation.x = rx;
+    g.add(face);
+    return face;
+  };
+
+  const addScreen = (face, w, h, x, y, draw) => {
+    const screen = createScreen({ width: 512, height: 256, planeW: w, planeH: h, draw });
+    screen.mesh.position.set(x, y, 0.0072);
+    face.add(screen.mesh);
+    return screen;
+  };
+
+  /** Keys of a machine that is off only say so. */
+  const whenOn = (state, title, act) => () => {
+    if (state().on) act();
+    else game.notify('It is switched off. Press ON/OFF first.', 'amber', title);
+  };
+
   /* ================================================================ */
   /*  Analytical balance                                               */
   /* ================================================================ */
@@ -208,29 +276,37 @@ export function createStations(lab, game, apparatus, ctx) {
     g.position.set(BAL.x, 0, BAL.z);
     root.add(g);
 
-    const tilt = Math.PI / 4; // of the console face
+    const TOP = 0.8;
+    const [back, front] = [-0.36, 0.2]; // of the weighing chamber
+    const mid = (back + front) / 2;
     buildInto(g, (k) => {
-      for (const x of [-0.2, 0.2]) for (const z of [-0.19, 0.19]) k.cyl(MAT.graphite, 0.028, 0.032, 0.022, x, 0.011, z);
-      k.box(MAT.enamel, 0.5, 0.1, 0.48, 0, 0.07, 0, { r: 0.022 });
-      k.box(MAT.graphite, 0.44, 0.012, 0.42, 0, 0.12, 0);
-      // console in front, sloped towards the user
-      k.prism(MAT.enamel, [[0.2, 0.018], [0.375, 0.018], [0.375, 0.034], [0.262, 0.147], [0.2, 0.147]], 0.5, { bevel: 0.01 });
-      k.at({ y: 0.0905, z: 0.3185, rx: -tilt }, () => {
-        k.box(MAT.graphite, 0.232, 0.126, 0.012, 0.055, 0, 0, { r: 0.005 });
-        k.cyl(MAT.cobalt, 0.017, 0.017, 0.014, 0.205, 0.026, 0.002, { axis: 'z' });
-        k.cyl(MAT.graphite, 0.017, 0.017, 0.014, 0.205, -0.026, 0.002, { axis: 'z' });
-      });
-      // draft shield, open at the front and top so tall flasks fit
-      for (const x of [-0.205, 0.205]) for (const z of [-0.195, 0.185]) k.cyl(MAT.steel, 0.007, 0.007, 0.34, x, 0.296, z, { seg: 12 });
-      k.box(MAT.graphite, 0.426, 0.014, 0.02, 0, 0.466, -0.195);
-      for (const x of [-0.205, 0.205]) k.box(MAT.graphite, 0.02, 0.014, 0.4, x, 0.466, -0.005);
-      k.box(MAT.glassShield, 0.396, 0.33, 0.006, 0, 0.294, -0.195, { r: 0 });
-      for (const x of [-0.205, 0.205]) k.box(MAT.glassShield, 0.006, 0.33, 0.366, x, 0.294, -0.005, { r: 0 });
-      // weighing pan
-      k.cyl(MAT.steel, 0.026, 0.034, 0.022, 0, 0.136, 0);
-      k.lathe(MAT.steel, [[0, 0.143], [0.132, 0.143], [0.146, 0.149], [0.15, 0.156], [0.146, 0.157], [0.138, BAL.panY], [0, BAL.panY]], { seg: 56 });
+      for (const x of [-0.19, 0.19]) for (const z of [-0.38, 0.33]) k.cyl(MAT.graphite, 0.03, 0.034, 0.024, x, 0.012, z);
+      // low housing, mechanics tower behind the chamber, console sloping towards the user
+      k.box(MAT.instrument, 0.5, 0.11, 0.68, 0, 0.078, -0.1, { r: 0.016 });
+      k.box(MAT.instrument, 0.47, 0.5, 0.085, 0, 0.37, back - 0.045, { r: 0.014 });
+      k.prism(MAT.instrument, [[0.2, 0.02], [0.445, 0.02], [0.445, 0.042], [0.242, 0.158], [0.2, 0.158]], 0.5, { bevel: 0.01 });
+      k.box(MAT.graphite, 0.43, 0.008, front - back - 0.02, 0, 0.134, mid, { r: 0.002 });
+      // draft shield: white frame, glass on all sides, sliding doors with grips
+      for (const x of [-0.226, 0.226]) for (const z of [back, front]) k.box(MAT.whitePlastic, 0.022, TOP - 0.13, 0.022, x, (TOP + 0.13) / 2, z, { r: 0.004 });
+      for (const y of [0.143, TOP - 0.011]) {
+        for (const z of [back, front]) k.box(MAT.whitePlastic, 0.45, 0.022, 0.022, 0, y, z, { r: 0.004 });
+        for (const x of [-0.226, 0.226]) k.box(MAT.whitePlastic, 0.022, 0.022, front - back, x, y, mid, { r: 0.004 });
+      }
+      k.box(MAT.glassShield, 0.43, TOP - 0.16, 0.005, 0, (TOP + 0.13) / 2, front, { r: 0 });
+      k.box(MAT.glassShield, 0.43, 0.005, front - back, 0, TOP - 0.008, mid, { r: 0 });
+      for (const x of [-0.226, 0.226]) {
+        k.box(MAT.glassShield, 0.005, TOP - 0.16, front - back, x, (TOP + 0.13) / 2, mid, { r: 0 });
+        k.box(MAT.graphite, 0.02, 0.09, 0.018, x * 1.06, 0.42, front - 0.05, { r: 0.005 });
+      }
+      k.box(MAT.graphite, 0.1, 0.014, 0.02, 0, TOP + 0.005, front - 0.06, { r: 0.004 });
+      // weighing pan with its wind ring
+      k.cyl(MAT.steel, 0.02, 0.028, 0.018, 0, 0.142, 0);
+      k.lathe(MAT.steel, [[0, 0.147], [0.1, 0.147], [0.11, 0.151], [0.113, 0.156], [0.11, 0.157], [0.105, BAL.panY], [0, BAL.panY]], { seg: 56 });
+      k.lathe(MAT.steel, [[0.128, 0.139], [0.132, 0.139], [0.132, 0.152], [0.128, 0.152], [0.128, 0.139]], { seg: 56 });
     });
-    const balOutline = edgesOutline(0.52, 0.48, 0.5, 0.24);
+    // a vessel in the chamber can be reached through the glass
+    g.traverse((o) => { if (o.material === MAT.glassShield) o.raycast = () => {}; });
+    const balOutline = edgesOutline(0.53, TOP + 0.03, 0.9, (TOP + 0.03) / 2);
     g.add(balOutline);
     // Reachable pick volume covering the draft shield so aiming at the balance
     // while carrying a vessel always targets the pan.
@@ -246,77 +322,86 @@ export function createStations(lab, game, apparatus, ctx) {
       bounds: { minX: BAL.x - 0.07, maxX: BAL.x + 0.07, minZ: BAL.z - 0.07, maxZ: BAL.z + 0.07 },
     });
 
-    const screen = createScreen({ width: 512, height: 256, planeW: 0.216, planeH: 0.108, draw: drawBalanceScreen });
-    screen.mesh.position.set(0.055, 0.0905 + 0.0068 * Math.SQRT1_2, 0.3185 + 0.0068 * Math.SQRT1_2);
-    screen.mesh.rotation.x = -tilt;
-    g.add(screen.mesh);
-    print(g, brandPlate('Sartorius', 'Analytical balance', 'd = 0.1 mg', '#050d16'), 0.13, -0.155, 0.0925, 0.3205, tilt);
+    const face = addFace(g, 0.1005, 0.3455, -1.0516);
+    buildInto(face, (k) => k.box(MAT.graphite, 0.46, 0.205, 0.006, 0, 0, 0, { r: 0.003 }));
+    const screen = addScreen(face, 0.25, 0.1, -0.09, 0.04, drawBalanceScreen);
+    print(face, brandPlate('Sartorius', 'Analytical balance', 'd = 0.1 mg', '#eef3ff'), 0.13, 0.135, 0.04, 0.0045);
+
+    const state = () => balanceState;
+    const tare = () => {
+      if (stations._balVessel) {
+        balanceState.tare = -stations._balRawMass;
+        game.notify('Analytical balance tared to zero.', 'cyan', 'BALANCE');
+      } else {
+        balanceState.tare = 0;
+        game.notify('Analytical balance zeroed. Place a vessel on the pan.', 'cyan', 'BALANCE');
+      }
+    };
+    const keys = [
+      ['ON/OFF', () => (balanceState.on ? 'Switch the balance off' : 'Switch the balance on'), () => { balanceState.on = !balanceState.on; balanceState.tare = 0; }],
+      ['TARE', () => (stations._balVessel ? 'Tare the balance' : 'Zero the balance'), whenOn(state, 'BALANCE', () => tare())],
+      ['UNIT', () => 'Change between g, mg and ct', whenOn(state, 'BALANCE', () => { balanceState.unit = (balanceState.unit + 1) % BAL_UNITS.length; })],
+      ['CAL', () => 'Adjust with the built-in weight', whenOn(state, 'BALANCE', () => {
+        if (stations._balVessel) game.notify('Take everything off the pan before calibrating.', 'amber', 'BALANCE');
+        else if (!balanceState.calT) balanceState.calT = 3;
+      })],
+    ];
+    keys.forEach(([text, label, press], i) => addKey(face, { x: -0.165 + i * 0.11, y: -0.058, w: 0.094, h: 0.042, text, label, press, mat: i === 1 ? MAT.cobalt : MAT.keyGrey, ink: i === 1 ? '#ffffff' : undefined }));
 
     const desc = {
       id: 'balance',
       kind: 'balance',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: stations._balVessel ? 'Tare analytical balance' : 'Zero analytical balance' }),
+      getPrompt: () => ({ key: 'E', text: !balanceState.on ? 'Switch the balance on' : stations._balVessel ? 'Tare analytical balance' : 'Zero analytical balance' }),
       use: () => {
-        if (stations._balVessel) {
-          const raw = stations._balRawMass;
-          balanceState.tare = -raw;
-          game.notify('Analytical balance tared to 0.00 g.', 'cyan', 'BALANCE');
-        } else {
-          balanceState.tare = 0;
-          game.notify('Analytical balance zeroed. Place a vessel on the pan.', 'cyan', 'BALANCE');
-        }
-        balanceState.force = true;
+        if (balanceState.on) tare();
+        else balanceState.on = true;
       },
     };
     g.userData.interact = desc;
-    stations.balance = { group: g, outline: balOutline, desc, screen, tare: 0, force: true, glow: 0, hover: 0 };
+    stations.balance = { group: g, outline: balOutline, desc, screen, tare: 0, on: true, unit: 0, calT: 0, hover: 0 };
   }
   const balanceState = stations.balance;
 
   /* ================================================================ */
   /*  pH meter                                                         */
   /* ================================================================ */
-  const PH = { x: 3.30, z: -0.30, probeZ: 0.06 };
+  const PH = { x: 3.26, z: -0.30, probeZ: 0.06 };
+  const PARK = { x: -0.07, z: -0.24 }; // storage bottle of the electrode
   {
     const g = new THREE.Group();
     g.name = 'ph-meter';
     g.position.set(PH.x, 0, PH.z);
     root.add(g);
-    const tilt = Math.atan2(0.16, 0.12); // of the face
-    const face = (u, lift) => ({ y: 0.1 + u * Math.cos(tilt) + lift * Math.sin(tilt), z: 0.02 - u * Math.sin(tilt) + lift * Math.cos(tilt) });
-    const [PX, PZ] = [0.2, -0.16]; // electrode post
+    const [PX, PZ] = [0.09, -0.24]; // electrode post
     buildInto(g, (k) => {
-      k.prism(MAT.enamel, [[0.1, 0.012], [0.1, 0.04], [-0.06, 0.16], [-0.15, 0.16], [-0.15, 0.012]], 0.28, { bevel: 0.012 });
-      k.box(MAT.graphite, 0.26, 0.014, 0.23, 0, 0.007, -0.025);
-      k.at({ ...face(0.03, 0), rx: -tilt }, () => k.box(MAT.graphite, 0.2, 0.108, 0.012, 0, 0, 0, { r: 0.005 }));
-      k.at({ ...face(-0.056, 0), rx: -tilt }, () => {
-        for (let i = 0; i < 4; i++) k.box(i ? MAT.graphite : MAT.cobalt, 0.038, 0.02, 0.014, -0.075 + i * 0.05, 0, 0, { r: 0.004 });
-      });
-      // electrode stand, storage bottle and cable
-      k.lathe(MAT.graphite, [[0, 0], [0.062, 0], [0.066, 0.006], [0.062, 0.016], [0.022, 0.024], [0, 0.024]], { x: PX, z: PZ });
-      k.cyl(MAT.steel, 0.0095, 0.0095, 1.53, PX, 0.785, PZ, { seg: 16 });
-      k.cyl(MAT.cobalt, 0.013, 0.013, 0.02, PX, 1.555, PZ, { seg: 16 });
-      k.lathe(MAT.whitePlastic, [[0, 0], [0.034, 0], [0.036, 0.004], [0.036, 0.075], [0.024, 0.088], [0.024, 0.104], [0.013, 0.104], [0.013, 0.02]], { x: PX, z: -0.02 });
-      k.tube(MAT.rubber, [[0.09, 0.05, -0.155], [0.12, 0.012, -0.2], [0.165, 0.01, -0.215], [PX, 0.05, PZ - 0.016], [PX, 0.4, PZ - 0.014]], 0.0045, { seg: 8 });
+      k.prism(MAT.instrument, [[0.15, 0.01], [0.15, 0.034], [-0.13, 0.12], [-0.15, 0.12], [-0.15, 0.01]], 0.34, { bevel: 0.011 });
+      k.box(MAT.graphite, 0.31, 0.012, 0.27, 0, 0.006, 0);
+      for (const x of [-0.1, -0.06]) k.cyl(MAT.steel, 0.009, 0.009, 0.014, x, 0.07, -0.156, { axis: 'z', seg: 16 });
+      // weighted stand, storage bottle and electrode cable
+      k.lathe(MAT.whitePlastic, [[0, 0], [0.07, 0], [0.075, 0.007], [0.07, 0.018], [0.024, 0.028], [0, 0.028]], { x: PX, z: PZ });
+      k.cyl(MAT.steel, 0.0085, 0.0085, 0.88, PX, 0.46, PZ, { seg: 16 });
+      k.cyl(MAT.cobalt, 0.012, 0.012, 0.018, PX, 0.905, PZ, { seg: 16 });
+      k.lathe(MAT.whitePlastic, [[0, 0], [0.026, 0], [0.028, 0.004], [0.028, 0.05], [0.018, 0.06], [0.018, 0.07], [0.009, 0.07], [0.009, 0.012]], { x: PARK.x, z: PARK.z });
+      k.tube(MAT.rubber, [[-0.06, 0.07, -0.16], [-0.02, 0.02, -0.18], [0.05, 0.03, -0.205], [PX, 0.1, PZ + 0.011], [PX, 0.4, PZ + 0.01]], 0.0035, { seg: 8 });
     });
     // electrode on a sliding arm: parked in its bottle, or dipped into a sample at the spot
     const electrode = new THREE.Group();
     buildInto(electrode, (k) => {
-      k.lathe(MAT.bulb, [[0, 0], [0.006, 0.002], [0.0095, 0.009], [0.008, 0.017], [0.0075, 0.03]], { seg: 24 });
-      k.lathe(MAT.graphite, [[0.0075, 0.026], [0.011, 0.03], [0.011, 0.6], [0.016, 0.61], [0.016, 0.685], [0.012, 0.7], [0, 0.7]], { seg: 24 });
-      k.cyl(MAT.cobalt, 0.0165, 0.0165, 0.02, 0, 0.625, 0, { seg: 24 });
+      k.lathe(MAT.bulb, [[0, 0], [0.003, 0.001], [0.005, 0.0045], [0.0042, 0.009], [0.004, 0.016]], { seg: 24 });
+      k.lathe(MAT.graphite, [[0.004, 0.013], [0.006, 0.016], [0.006, 0.3], [0.0095, 0.306], [0.0095, 0.35], [0.007, 0.36], [0, 0.36]], { seg: 24 });
+      k.cyl(MAT.cobalt, 0.01, 0.01, 0.012, 0, 0.314, 0, { seg: 24 });
     });
     const arm = new THREE.Group();
     buildInto(arm, (k) => {
-      k.box(MAT.graphite, 0.05, 0.05, 0.042, 0, 0, 0);
-      k.cyl(MAT.cobalt, 0.012, 0.012, 0.03, -0.034, 0, 0, { axis: 'x', seg: 16 });
+      k.box(MAT.whitePlastic, 0.042, 0.042, 0.036, 0, 0, 0);
+      k.cyl(MAT.cobalt, 0.011, 0.011, 0.026, -0.03, 0, 0, { axis: 'x', seg: 16 });
     });
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 1, 14).rotateZ(-Math.PI / 2).translate(0.5, 0, 0), MAT.steel);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.016, 0.012).translate(0.5, 0, 0), MAT.whitePlastic);
     bar.castShadow = true;
     const grip = new THREE.Group();
-    buildInto(grip, (k) => k.cyl(MAT.graphite, 0.021, 0.021, 0.03, 0, 0, 0));
+    buildInto(grip, (k) => k.cyl(MAT.whitePlastic, 0.018, 0.018, 0.022, 0, 0, 0));
     arm.add(bar, grip);
     g.add(electrode, arm);
     // the thin arm must not get between the player and the sample
@@ -324,85 +409,150 @@ export function createStations(lab, game, apparatus, ctx) {
     const poseElectrode = (x, tip, z) => {
       electrode.position.set(x, tip, z);
       const reach = Math.hypot(x - PX, z - PZ);
-      arm.position.set(PX, tip + 0.655, PZ);
+      arm.position.set(PX, tip + 0.332, PZ);
       arm.rotation.y = Math.atan2(-(z - PZ), x - PX);
       bar.scale.x = reach;
       grip.position.x = reach;
     };
-    poseElectrode(PX, 0.03, -0.02);
-    const outline = edgesOutline(0.3, 0.17, 0.27, 0.085);
-    outline.position.z = -0.025;
+    poseElectrode(PARK.x, 0.016, PARK.z);
+    const outline = edgesOutline(0.36, 0.13, 0.32, 0.065);
     g.add(outline);
 
-    const screen = createScreen({ width: 512, height: 256, planeW: 0.184, planeH: 0.092, draw: drawPhScreen });
-    const at = face(0.03, 0.0068);
-    screen.mesh.position.set(0, at.y, at.z);
-    screen.mesh.rotation.x = -tilt;
-    g.add(screen.mesh);
-    g.add(sampleSpot(0.06, 0.36, 0.17));
-    print(g, brandPlate('Hanna Instruments', 'pH meter', 'pH 0–14', '#050d16'), 0.1, -0.08, 0.1615, -0.105, Math.PI / 2);
+    const face = addFace(g, 0.0775, 0.0105, -1.2728);
+    buildInto(face, (k) => k.box(MAT.graphite, 0.2, 0.108, 0.008, -0.045, 0.062, 0, { r: 0.004 }));
+    const screen = addScreen(face, 0.186, 0.094, -0.045, 0.062, drawPhScreen);
+    screen.mesh.position.z = 0.0048;
+    g.add(sampleSpot(0.06, 0.36, 0.14));
+    print(face, brandPlate('Hanna Instruments', 'pH meter', 'pH 0–14', '#12263a'), 0.086, 0.111, 0.062, 0.0025);
+
+    const calibrate = () => {
+      if (phState.calT > 0) return;
+      phState.hold = null;
+      phState.calT = 1.8;
+      game.notify('Calibrating against the pH 7.00 and 4.01 buffers…', 'cyan', 'pH METER');
+    };
+    const state = () => phState;
+    const keys = [
+      ['I/O', () => (phState.on ? 'Switch the pH meter off' : 'Switch the pH meter on'), () => { phState.on = !phState.on; phState.calT = 0; phState.hold = null; }, MAT.keyGrey],
+      ['CAL', () => 'Calibrate with pH 7.00 and 4.01 buffers', whenOn(state, 'pH METER', calibrate), MAT.keyGreen],
+      ['MODE', () => 'Change between pH, mV and °C', whenOn(state, 'pH METER', () => { phState.mode = (phState.mode + 1) % 3; phState.hold = null; }), MAT.cobalt],
+      ['HOLD', () => (phState.hold ? 'Release the reading' : 'Hold the reading'), whenOn(state, 'pH METER', () => { phState.hold = phState.hold ? null : phState.shown; }), MAT.cobalt],
+    ];
+    keys.forEach(([text, label, press, mat], i) => addKey(face, { x: -0.111 + i * 0.074, y: -0.06, w: 0.058, round: true, text, label, press, mat, ink: mat === MAT.keyGrey ? undefined : '#ffffff' }));
 
     const desc = {
       id: 'phMeter',
       kind: 'phMeter',
       group: g,
       hovered: false,
-      getPrompt: () => ({ key: 'E', text: 'Calibrate pH meter' }),
+      getPrompt: () => ({ key: 'E', text: phState.on ? 'Calibrate pH meter' : 'Switch the pH meter on' }),
       use: () => {
-        if (phState.calT > 0) return;
-        phState.calT = 1.8;
-        game.notify('Calibrating against the pH 7.00 and 4.01 buffers…', 'cyan', 'pH METER');
+        if (phState.on) calibrate();
+        else phState.on = true;
       },
     };
     g.userData.interact = desc;
-    stations.ph = { group: g, outline, desc, screen, probePoint: new THREE.Vector3(PH.x + 0.06, 0, PH.z + 0.36), calT: 0, force: true, hover: 0, calibrated: false, poseElectrode, dip: 0, sample: new THREE.Vector3() };
+    stations.ph = { group: g, outline, desc, screen, probePoint: new THREE.Vector3(PH.x + 0.06, 0, PH.z + 0.36), calT: 0, on: true, mode: 0, hold: null, shown: null, hover: 0, calibrated: false, poseElectrode, dip: 0, sample: new THREE.Vector3() };
   }
   const phState = stations.ph;
 
   /* ================================================================ */
   /*  UV-Vis spectrophotometer                                          */
   /* ================================================================ */
-  const UV = { x: 3.72, z: -0.22, sampleZ: 0.05 };
+  const UV = { x: 3.76, z: -0.22, sampleZ: 0.05 };
   {
     const g = new THREE.Group();
     g.name = 'uv-vis';
     g.position.set(UV.x, 0, UV.z);
     root.add(g);
-    const tilt = Math.PI / 4;
+    const [LX, RX] = [-0.17, 0.11]; // control tower on the left, sample compartment on the right
+    const slope = Math.atan2(0.03, 0.46);
     buildInto(g, (k) => {
-      k.prism(MAT.enamel, [[0.03, 0.014], [0.03, 0.045], [-0.1, 0.175], [-0.44, 0.175], [-0.44, 0.014]], 0.32, { bevel: 0.014 });
-      k.box(MAT.graphite, 0.3, 0.016, 0.44, 0, 0.008, -0.205);
-      k.at({ y: 0.11, z: -0.035, rx: -tilt }, () => k.box(MAT.graphite, 0.212, 0.116, 0.012, 0.03, 0, 0, { r: 0.005 }));
-      k.at({ y: 0.11, z: -0.035, rx: -tilt }, () => {
-        k.cyl(MAT.cobalt, 0.014, 0.014, 0.014, -0.115, 0.03, 0.002, { axis: 'z', seg: 24 });
-        for (const y of [-0.004, -0.034]) k.cyl(MAT.graphite, 0.011, 0.011, 0.012, -0.115, y, 0.002, { axis: 'z', seg: 24 });
+      k.box(MAT.graphite, 0.53, 0.02, 0.48, 0, 0.01, -0.16);
+      k.prism(MAT.instrument, [[0.1, 0.018], [0.1, 0.06], [0.06, 0.11], [-0.14, 0.16], [-0.3, 0.26], [-0.42, 0.26], [-0.42, 0.018]], 0.22, { bevel: 0.014, x: LX });
+      k.prism(MAT.instrument, [[0.1, 0.018], [0.1, 0.09], [0.06, 0.14], [-0.4, 0.17], [-0.42, 0.17], [-0.42, 0.018]], 0.336, { bevel: 0.014, x: RX });
+      k.box(MAT.cobalt, 0.334, 0.007, 0.004, RX, 0.05, 0.1, { r: 0.001 });
+      for (let i = 0; i < 9; i++) k.box(MAT.graphite, 0.003, 0.05, 0.008, RX + 0.169, 0.085, -0.38 + i * 0.022, { r: 0 });
+      // sample compartment under the lid: a black well with a four-place cuvette carriage
+      k.at({ x: RX, y: 0.1585, z: -0.17, rx: slope }, () => {
+        k.box(MAT.graphite, 0.262, 0.008, 0.34, 0, 0, 0, { r: 0.002 });
+        k.box(MAT.darkScreen, 0.22, 0.004, 0.28, 0, 0.0035, 0, { r: 0 });
+        for (let i = 0; i < 4; i++) {
+          k.box(MAT.steel, 0.036, 0.012, 0.036, -0.069 + i * 0.046, 0.01, 0, { r: 0.002 });
+          k.box(MAT.bulb, 0.02, 0.018, 0.02, -0.069 + i * 0.046, 0.014, 0, { r: 0.001 });
+        }
       });
-      // sample compartment under the lid
-      k.box(MAT.graphite, 0.25, 0.006, 0.23, 0, 0.176, -0.285, { r: 0.002 });
-      k.box(MAT.darkScreen, 0.21, 0.004, 0.19, 0, 0.1785, -0.285, { r: 0 });
-      for (let i = 0; i < 4; i++) k.box(MAT.steel, 0.034, 0.012, 0.05, -0.066 + i * 0.044, 0.183, -0.285, { r: 0.002 });
-      k.box(MAT.ledBlue, 0.17, 0.003, 0.008, 0, 0.1805, -0.235, { r: 0 });
-      for (let i = 0; i < 7; i++) for (const x of [-0.161, 0.161]) k.box(MAT.graphite, 0.003, 0.007, 0.12, x, 0.055 + i * 0.014, -0.35, { r: 0 });
     });
-    const outline = edgesOutline(0.34, 0.21, 0.49, 0.1);
-    outline.position.z = -0.205;
+    const outline = edgesOutline(0.58, 0.27, 0.54, 0.135);
+    outline.position.z = -0.16;
     g.add(outline);
     // hinged lid
     const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.182, -0.42);
-    buildInto(lidPivot, (k) => {
-      k.box(MAT.graphite, 0.28, 0.034, 0.285, 0, 0.016, 0.142, { r: 0.012 });
-      k.box(MAT.cobalt, 0.1, 0.012, 0.022, 0, 0.03, 0.276, { r: 0.004 });
-      k.cyl(MAT.steel, 0.008, 0.008, 0.24, 0, 0.004, 0, { axis: 'x', seg: 14 });
+    lidPivot.position.set(RX, 0.176, -0.352);
+    const lid = new THREE.Group();
+    lid.rotation.x = slope;
+    buildInto(lid, (k) => {
+      k.box(MAT.steelPainted, 0.276, 0.03, 0.37, 0, 0.012, 0.183, { r: 0.012 });
+      k.box(MAT.graphite, 0.11, 0.01, 0.022, 0, 0.012, 0.372, { r: 0.004 });
+      k.cyl(MAT.steel, 0.007, 0.007, 0.24, 0, 0.002, 0, { axis: 'x', seg: 14 });
     });
+    lidPivot.add(lid);
     g.add(lidPivot);
+    print(lid, brandPlate('Shimadzu', 'UV-Vis', '380–900 nm', '#eef3ff'), 0.15, 0, 0.0275, 0.2, Math.PI / 2);
 
-    const screen = createScreen({ width: 512, height: 256, planeW: 0.196, planeH: 0.098, draw: drawUvScreen });
-    screen.mesh.position.set(0.03, 0.11 + 0.0068 * Math.SQRT1_2, -0.035 + 0.0068 * Math.SQRT1_2);
-    screen.mesh.rotation.x = -tilt;
-    g.add(screen.mesh);
-    g.add(sampleSpot(0, 0.28, 0.17));
-    print(lidPivot, brandPlate('Shimadzu', 'UV-Vis', '540 nm', '#eef3ff'), 0.15, 0, 0.0335, 0.14, Math.PI / 2);
+    const face = addFace(g, 0.21, -0.22, -1.0122);
+    face.position.x = LX;
+    buildInto(face, (k) => k.box(MAT.graphite, 0.196, 0.166, 0.006, 0, 0.002, 0, { r: 0.004 }));
+    const screen = addScreen(face, 0.176, 0.088, 0, 0.036, drawUvScreen);
+    screen.mesh.position.z = 0.0036;
+    g.add(sampleSpot(0, 0.28, 0.14));
+
+    const toggleLid = () => {
+      uvState.lidOpen = !uvState.lidOpen;
+      uvState.sample = null;
+      if (uvState.lidOpen) game.notify('Sample lid open. Place a vessel in front of the instrument.', 'cyan', 'UV-VIS');
+    };
+    const state = () => uvState;
+    const keys = [
+      ['I/O', () => (uvState.on ? 'Switch the UV-Vis off' : 'Switch the UV-Vis on'), () => { uvState.on = !uvState.on; }],
+      ['A/%T', () => 'Change between absorbance and transmittance', whenOn(state, 'UV-VIS', () => { uvState.percent = !uvState.percent; })],
+      ['ZERO', () => (uvState.sample ? 'Take this sample as the blank' : 'Clear the blank'), whenOn(state, 'UV-VIS', () => {
+        uvState.blank = uvState.lidOpen && uvState.sample ? uvState.sample.absorbance : 0;
+        game.notify(uvState.blank ? 'Zeroed on the sample at the port.' : 'Blank cleared.', 'cyan', 'UV-VIS');
+      })],
+      ['LID', () => (uvState.lidOpen ? 'Close the sample lid' : 'Open the sample lid'), toggleLid],
+    ];
+    keys.forEach(([text, label, press], i) => addKey(face, { x: -0.069 + i * 0.046, y: -0.052, w: 0.042, h: 0.034, text, label, press }));
+    addControl(lid, { pos: [0, 0.016, 0.19], size: [0.276, 0.05, 0.39], label: keys[3][1], press: toggleLid });
+
+    // wavelength dial with its own little window
+    const dialFace = addFace(g, 0.1355, -0.04, -1.3258);
+    dialFace.position.x = LX;
+    const knob = new THREE.Group();
+    knob.position.set(-0.04, 0, 0.004);
+    buildInto(knob, (k) => {
+      k.lathe(MAT.steelPainted, [[0.038, 0], [0.038, 0.026], [0.034, 0.031], [0, 0.031]], { rx: Math.PI / 2 });
+      for (let i = 0; i < 30; i++) {
+        const a = (i / 30) * Math.PI * 2;
+        k.box(MAT.steelPainted, 0.003, 0.003, 0.022, Math.cos(a) * 0.0382, Math.sin(a) * 0.0382, 0.014, { r: 0, rz: a });
+      }
+      k.cyl(MAT.graphite, 0.007, 0.007, 0.002, 0, 0.022, 0.031, { axis: 'z', seg: 16 });
+    });
+    dialFace.add(knob);
+    buildInto(dialFace, (k) => k.box(MAT.graphite, 0.09, 0.05, 0.006, 0.054, 0, 0, { r: 0.004 }));
+    const nmScreen = createScreen({ width: 256, height: 128, planeW: 0.078, planeH: 0.039, draw: drawWavelength });
+    nmScreen.mesh.position.set(0.054, 0, 0.0036);
+    dialFace.add(nmScreen.mesh);
+    addControl(dialFace, {
+      pos: [-0.04, 0, 0.02], size: [0.092, 0.092, 0.045],
+      label: () => `Wavelength ${uvState.nm} nm`,
+      turn: (steps) => {
+        uvState.nm = clamp(uvState.nm + steps * 5, 380, 900);
+        uvState.sample = null;
+        uvState.blank = 0;
+        knob.rotation.z = -((uvState.nm - 540) / 5) * 0.12;
+      },
+    });
 
     const desc = {
       id: 'uvVis',
@@ -410,15 +560,10 @@ export function createStations(lab, game, apparatus, ctx) {
       group: g,
       hovered: false,
       getPrompt: () => ({ key: 'E', text: uvState.lidOpen ? 'Close UV-Vis sample lid' : 'Open UV-Vis sample lid' }),
-      use: () => {
-        uvState.lidOpen = !uvState.lidOpen;
-        uvState.sample = null;
-        uvState.force = true;
-        if (uvState.lidOpen) game.notify('Sample lid open. Place a vessel in front of the instrument.', 'cyan', 'UV-VIS');
-      },
+      use: toggleLid,
     };
     g.userData.interact = desc;
-    stations.uv = { group: g, outline, desc, screen, lidPivot, samplePoint: new THREE.Vector3(UV.x, 0, UV.z + 0.28), lidOpen: false, lidAngle: 0, force: true, hover: 0 };
+    stations.uv = { group: g, outline, desc, screen, nmScreen, lidPivot, samplePoint: new THREE.Vector3(UV.x, 0, UV.z + 0.28), lidOpen: false, lidAngle: 0, on: true, percent: false, nm: 540, blank: 0, hover: 0 };
   }
   const uvState = stations.uv;
 
@@ -579,7 +724,7 @@ export function createStations(lab, game, apparatus, ctx) {
         const bb = new THREE.Box3().setFromObject(vis);
         const size = bb.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const s = Math.min(0.68, 0.34 / maxDim);
+        const s = Math.min(1, 0.34 / maxDim);
         vis.scale.setScalar(s);
         vis.position.y = -bb.min.y * s;
         vis.rotation.y = Math.PI / 2;
@@ -1236,19 +1381,27 @@ export function createStations(lab, game, apparatus, ctx) {
     if (!vessel) b.tare = 0;
     const reading = raw + b.tare;
     const hovering = b.desc.hovered;
-    const active = hovering || !!vessel;
-    b.hover = damp(b.hover, active ? 1 : 0, 8, dt);
+    b.hover = damp(b.hover, hovering ? 1 : 0, 8, dt);
     b.outline.material.opacity = b.hover * 0.55;
-    const data = {
-      on: b.hover > 0.2,
-      reading: (Math.abs(reading) < 0.005 ? 0 : reading).toFixed(2),
-      status: vessel ? 'Stable' : 'Pan empty',
+    if (b.calT > 0) {
+      b.calT = b.on ? Math.max(0, b.calT - dt) : 0;
+      if (vessel) {
+        b.calT = 0;
+        game.notify('Calibration stopped, there is something on the pan.', 'amber', 'BALANCE');
+      } else if (b.on && b.calT === 0) {
+        b.tare = 0;
+        game.notify('Balance adjusted with its built-in 200 g weight.', 'green', 'BALANCE');
+      }
+    }
+    const [unit, factor, decimals] = BAL_UNITS[b.unit];
+    const shown = (b.calT > 1 ? 200 : reading) * factor;
+    b.screen.redraw({
+      on: b.on,
+      unit,
+      reading: (Math.abs(shown) < 0.5 * 10 ** -decimals ? 0 : shown).toFixed(decimals),
+      status: b.calT > 0 ? 'Calibrating' : vessel ? 'Stable' : 'Pan empty',
       tared: b.tare !== 0,
-    };
-    b.screen.redraw(data);
-    b.screen.material.emissiveIntensity = 0.85 + b.hover * 0.15;
-    // small hover lift on the display bezel
-    b.group.position.y = damp(b.group.position.y, hovering ? 0.006 : 0, 10, dt);
+    });
   }
 
   function updatePh(dt, t) {
@@ -1262,30 +1415,33 @@ export function createStations(lab, game, apparatus, ctx) {
     }
     const vessel = findNearestVessel(p.probePoint, 0.25);
     const hovering = p.desc.hovered;
-    p.hover = damp(p.hover, hovering || !!vessel || p.calT > 0 ? 1 : 0, 8, dt);
+    p.hover = damp(p.hover, hovering ? 1 : 0, 8, dt);
     p.outline.material.opacity = p.hover * 0.55;
     let reading = '----';
     let status = 'Put a sample on the circle';
-    let mode = p.calibrated ? 'pH' : 'Not calibrated';
+    let unit = '';
+    let note = p.calibrated ? '' : 'Not calibrated';
     if (p.calT > 0) {
       reading = p.calT > 1.2 ? '7.00' : p.calT > 0.5 ? '4.01' : 'OK';
       status = 'Calibrating';
-      mode = '';
+      note = '';
+    } else if (p.hold) {
+      ({ reading, unit, status } = p.hold);
     } else if (vessel && vessel.contents) {
       const a = vessel.analysis || analyzeContents(vessel.contents);
-      reading = a.pH.toFixed(2);
+      // the electrode gives 59.16 mV per pH unit at 25 °C, and 0 mV at pH 7
+      [reading, unit] = [[a.pH.toFixed(2), 'pH'], [((7 - a.pH) * 59.16).toFixed(1), 'mV'], [a.temp.toFixed(1), '°C']][p.mode];
       status = shortName(vessel.def);
-      mode = 'pH';
     }
-    p.screen.redraw({ on: p.hover > 0.2, reading, status, mode });
-    p.screen.material.emissiveIntensity = 0.85 + p.hover * 0.15;
+    p.shown = vessel && p.calT <= 0 ? { reading, unit, status } : null;
+    p.screen.redraw({ on: p.on, reading, unit, status, note, held: !!p.hold });
 
     // lower the electrode into an open vessel, clear of its rim on the way
     const open = vessel && !vessel.ports.some((port) => apparatus.isPortConnected(vessel.uid, port.id));
     if (open) {
       const rim = vessel.group.position.y + vessel.bounds.max.y;
-      p.sample.set(vessel.group.position.x - PH.x, Math.max(vessel.group.position.y + 0.05, rim - 0.61), vessel.group.position.z - PH.z);
-      p.clear = Math.min(rim + 0.04, 0.86); // the top of the post
+      p.sample.set(vessel.group.position.x - PH.x, Math.max(vessel.group.position.y + 0.025, rim - 0.29), vessel.group.position.z - PH.z);
+      p.clear = Math.min(Math.max(rim + 0.03, 0.2), 0.54); // over the meter, below the top of the post
     }
     const target = open ? 1 : 0;
     if (p.dip !== target) {
@@ -1294,8 +1450,8 @@ export function createStations(lab, game, apparatus, ctx) {
     } else if (!open) return;
     const ease = (v) => { const c = clamp(v, 0, 1); return c * c * (3 - 2 * c); };
     const over = ease((p.dip - 0.35) / 0.3);
-    const tip = p.dip < 0.5 ? 0.03 + (p.clear - 0.03) * ease(p.dip / 0.35) : p.clear + (p.sample.y - p.clear) * ease((p.dip - 0.65) / 0.35);
-    p.poseElectrode(0.2 + (p.sample.x - 0.2) * over, tip, -0.02 + (p.sample.z + 0.02) * over);
+    const tip = p.dip < 0.5 ? 0.016 + (p.clear - 0.016) * ease(p.dip / 0.35) : p.clear + (p.sample.y - p.clear) * ease((p.dip - 0.65) / 0.35);
+    p.poseElectrode(PARK.x + (p.sample.x - PARK.x) * over, tip, PARK.z + (p.sample.z - PARK.z) * over);
   }
 
   /** Absorbance of the vessel at the port, worked out again only when the sample changes. */
@@ -1303,7 +1459,7 @@ export function createStations(lab, game, apparatus, ctx) {
     const { volume, cuso4, indicator } = vessel.contents;
     const s = uvState.sample;
     if (!s || s.uid !== vessel.uid || s.volume !== volume || s.cuso4 !== cuso4 || s.indicator !== indicator) {
-      uvState.sample = { uid: vessel.uid, volume, cuso4, indicator, absorbance: absorbance540(vessel.contents) };
+      uvState.sample = { uid: vessel.uid, volume, cuso4, indicator, absorbance: absorbance(vessel.contents, uvState.nm) };
     }
     return uvState.sample.absorbance;
   }
@@ -1312,24 +1468,25 @@ export function createStations(lab, game, apparatus, ctx) {
     const u = uvState;
     const vessel = findNearestVessel(u.samplePoint, 0.25);
     const hovering = u.desc.hovered;
-    u.hover = damp(u.hover, hovering || u.lidOpen ? 1 : 0, 8, dt);
+    u.hover = damp(u.hover, hovering ? 1 : 0, 8, dt);
     u.outline.material.opacity = u.hover * 0.55;
-    const targetAngle = (u.lidOpen ? -1.15 : 0) + (hovering ? -0.16 * (1 - Math.abs(Math.sin(t * 2.2))) : 0);
+    const targetAngle = (u.lidOpen ? -1.15 : 0);
     u.lidAngle = damp(u.lidAngle, targetAngle, 9, dt);
     u.lidPivot.rotation.x = u.lidAngle;
     let reading = '—';
     let status = 'Open the lid to read';
     if (u.lidOpen) {
       if (vessel && vessel.contents) {
-        reading = `ABS ${uvAbsorbance(vessel).toFixed(3)}`;
+        const net = uvAbsorbance(vessel) - u.blank;
+        reading = u.percent ? `%T ${(100 * 10 ** -net).toFixed(1)}` : `ABS ${net.toFixed(3)}`;
         status = shortName(vessel.def);
       } else {
-        reading = '—';
+        u.sample = null;
         status = 'Put a sample on the circle';
       }
     }
-    u.screen.redraw({ on: u.hover > 0.2 || u.lidOpen, reading, status, lid: u.lidOpen });
-    u.screen.material.emissiveIntensity = 0.85 + u.hover * 0.15;
+    u.screen.redraw({ on: u.on, reading, status, lid: u.lidOpen, nm: u.nm });
+    u.nmScreen.redraw({ on: u.on, nm: u.nm });
   }
 
   function updateTerminal(dt, t) {
@@ -1543,9 +1700,9 @@ export function createStations(lab, game, apparatus, ctx) {
     crateSig = '';
     traySig = '';
     balanceState.tare = 0;
-    phState.calT = 0;
-    phState.calibrated = false;
-    uvState.lidOpen = false;
+    Object.assign(balanceState, { on: true, unit: 0, calT: 0 });
+    Object.assign(phState, { on: true, mode: 0, hold: null, calT: 0, calibrated: false });
+    Object.assign(uvState, { on: true, percent: false, nm: 540, blank: 0, sample: null, lidOpen: false });
     stations._balVessel = null;
     stations._balRawMass = 0;
   };

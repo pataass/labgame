@@ -110,11 +110,15 @@ export function solutionColor(c, pH = computePH(c)) {
  * concentration, never on the volume. The copper factor is a game value, chosen
  * so contract #3's 0.50 M solution reads 0.72; the detector tops out at 3.
  */
-export function absorbance540(c) {
+export const absorbance540 = (c) => absorbance(c, 540);
+
+/** The same at any wavelength: copper(II) absorbs most near 810 nm, pink phenolphthalein near 553 nm. */
+export function absorbance(c, nm) {
   const BLANK = 0.02;
   const COPPER_PER_MOLAR = 1.4;
   const INDICATOR = 0.14;
-  return Math.min(3, BLANK + COPPER_PER_MOLAR * concentration(c, 'cuso4') + (c.indicator ? INDICATOR : 0));
+  const band = (peak, width) => Math.exp(((540 - peak) ** 2 - (nm - peak) ** 2) / (2 * width ** 2)); // 1 at 540 nm
+  return Math.min(3, BLANK + COPPER_PER_MOLAR * band(810, 140) * concentration(c, 'cuso4') + (c.indicator ? INDICATOR * band(553, 32) : 0));
 }
 
 export function analyzeContents(c) {
@@ -297,6 +301,7 @@ export class ChemistrySim {
   }
 
   tick(dt) {
+    this.runBurettes(dt);
     const nodes = [...this.apparatus.nodes.values()];
     for (const node of nodes) node.condensing = false;
     for (const node of nodes) {
@@ -391,6 +396,21 @@ export class ChemistrySim {
   }
 
   /* ---------------- burette / titration ---------------- */
+  /** An open stopcock lets up to 2 mL a second into the vessel under it. */
+  runBurettes(dt) {
+    for (const n of this.apparatus.nodes.values()) {
+      if (!n.burette?.open) continue;
+      const vessel = this.apparatus.vesselUnderBurette(n);
+      const res = vessel && this.dispense(n, vessel, 2 * n.burette.open * dt);
+      if (res?.ok && n.burette.volume > 0) continue;
+      const why = !vessel ? 'There is no vessel under the tip any more.' : res.ok ? 'The burette is empty.' : res.reason;
+      n.burette.open = 0;
+      this.apparatus.syncToState(false);
+      this.game.notify(`Stopcock closed. ${why}`, 'amber', 'TITRATION');
+      this.game.commit();
+    }
+  }
+
   fillBurette(buretteNode) {
     if (this.game.inventoryQty('naoh1m') < 50) {
       this.game.notify('The burette takes 50 mL of volumetric 1.0 M NaOH, and the inventory has less than that.', 'amber', 'TITRATION');
@@ -413,12 +433,13 @@ export class ChemistrySim {
       if (n.kind !== 'burette') continue;
       const dx = n.group.position.x - vessel.group.position.x;
       const dz = n.group.position.z - vessel.group.position.z;
-      if (Math.hypot(dx, dz) < 0.75) return n;
+      if (Math.hypot(dx, dz) < 0.3) return n;
     }
     return null;
   }
 
-  titrate(buretteNode, vessel, mL) {
+  /** Let an amount out of the burette into a vessel. */
+  dispense(buretteNode, vessel, mL) {
     if (!buretteNode || !vessel || !vessel.contents) return { ok: false, reason: 'No vessel selected.' };
     if (!buretteNode.burette || buretteNode.burette.volume <= 0) return { ok: false, reason: 'Burette is empty.' };
     const amt = Math.min(mL, buretteNode.burette.volume);
@@ -428,13 +449,20 @@ export class ChemistrySim {
     buretteNode.burette.volume -= amt;
     buretteNode.burette.naoh -= amt * 0.001;
     vessel.analysis = analyzeContents(vessel.contents);
+    return { ok: true, added: amt, pH: vessel.analysis.pH, before };
+  }
+
+  titrate(buretteNode, vessel, mL) {
+    const res = this.dispense(buretteNode, vessel, mL);
+    if (!res.ok) return res;
+    const amt = res.added;
     this.game.notify(
       `Added ${amt.toFixed(1)} mL NaOH · pH ${vessel.analysis.pH.toFixed(2)} · volume ${vessel.contents.volume.toFixed(0)} mL`,
       'cyan',
       'TITRATION'
     );
     this.game.commit();
-    return { ok: true, added: amt, pH: vessel.analysis.pH, before };
+    return res;
   }
 }
 
